@@ -36,42 +36,42 @@ static char *parse_option(int c, char *optarg,
 {
 	switch(c) {
 	uint16_t port;
-	case '1':
+	case 0:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(ct, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(ct, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
-	case '2':
+	case 1:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(ct, ATTR_ORIG_PORT_DST, port);
 		nfct_set_attr_u8(ct, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
-	case '3':
+	case 2:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(ct, ATTR_REPL_PORT_SRC, port);
 		nfct_set_attr_u8(ct, ATTR_REPL_L4PROTO, IPPROTO_GRE);
 		break;
-	case '4':
+	case 3:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(ct, ATTR_REPL_PORT_DST, port);
 		nfct_set_attr_u8(ct, ATTR_REPL_L4PROTO, IPPROTO_GRE);
 		break;
-	case '5':
+	case 4:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(mask, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(mask, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
-	case '6':
+	case 5:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(mask, ATTR_ORIG_PORT_DST, port);
 		nfct_set_attr_u8(mask, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
-	case '7':
+	case 6:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(exptuple, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
-	case '8':
+	case 7:
 		port = htons(strtoul(optarg, NULL, 0));
 		nfct_set_attr_u16(exptuple, ATTR_ORIG_PORT_DST, port);
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_GRE);

@@ -10,13 +10,13 @@
 static const char *dccp_optflags[DCCP_OPT_MAX] = {
 	[0] = "sport",
 	[1] = "dport",
-	[2] = "reply-port-src",
-	[3] = "reply-port-dst",
-	[4] = "mask-port-src",
-	[5] = "mask-port-dst",
+	[2] = "reply-sport",
+	[3] = "reply-dport",
+	[4] = "mask-sport",
+	[5] = "mask-dport",
 	[6] = "state",
-	[7] = "tuple-port-src",
-	[8] = "tuple-port-dst",
+	[7] = "tuple-sport",
+	[8] = "tuple-dport",
 	[9] = "role"
 };
 
