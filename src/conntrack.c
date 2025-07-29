@@ -13,6 +13,8 @@
 
 #include "protocols/tcp.h"
 #include "protocols/udp.h"
+#include "protocols/dccp.h"
+#include "protocols/gre.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -24,15 +26,17 @@ enum ct_direction {
 	DIR_DST = 1,
 };
 
-static const struct proto_ent protocols[] = { { .name = "dccp", .protonum = IPPROTO_DCCP },
-					      { .name = "gre", .protonum = IPPROTO_GRE },
-					      { .name = "icmp", .protonum = IPPROTO_ICMP },
-					      { .name = "icmpv6", .protonum = IPPROTO_ICMPV6 },
-					      { .name = "sctp", .protonum = IPPROTO_SCTP },
-					      { .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
-					      { .name = "udp", .protonum = IPPROTO_UDP, .verify = verify_udp },
-					      { .name = "udplite", .protonum = IPPROTO_UDPLITE },
-					      { .name = 0 } };
+static const struct proto_ent protocols[] = {
+	{ .name = "dccp", .protonum = IPPROTO_DCCP, .verify = verify_dccp },
+	{ .name = "gre", .protonum = IPPROTO_GRE, .verify = verify_gre },
+	{ .name = "icmp", .protonum = IPPROTO_ICMP },
+	{ .name = "icmpv6", .protonum = IPPROTO_ICMPV6 },
+	{ .name = "sctp", .protonum = IPPROTO_SCTP },
+	{ .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
+	{ .name = "udp", .protonum = IPPROTO_UDP, .verify = verify_udp },
+	{ .name = "udplite", .protonum = IPPROTO_UDPLITE },
+	{ .name = 0 }
+};
 
 struct nfct_mnl_socket {
 	struct mnl_socket *mnl;
@@ -168,8 +172,8 @@ void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned
 	ct_cmd->socketbuffersize = socketbuffersize;
 }
 
-char *verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[], int command,
-			 int arr_idx)
+char *verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[],
+			   int command, int arr_idx)
 {
 	return ent->verify(tb, command, arr_idx, cmd->tmpl.ct, cmd->tmpl.mask, cmd->tmpl.exptuple);
 }
@@ -440,8 +444,8 @@ static void parse_line(struct blob_buf *b, char *buf)
 
 static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 {
-	int check_srcnat = cmd->options & CT_OPT_SRC_NAT ? 1 : 0;
-	int check_dstnat = cmd->options & CT_OPT_DST_NAT ? 1 : 0;
+	int check_srcnat	 = cmd->options & CT_OPT_SRC_NAT ? 1 : 0;
+	int check_dstnat	 = cmd->options & CT_OPT_DST_NAT ? 1 : 0;
 	struct nf_conntrack *obj = cmd->tmpl.ct;
 	int has_srcnat = 0, has_dstnat = 0;
 	uint32_t ip;
@@ -455,7 +459,7 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 
 		if (nfct_attr_is_set(obj, ATTR_SNAT_IPV4)) {
 			check_address = 1;
-			ip = nfct_get_attr_u32(obj, ATTR_SNAT_IPV4);
+			ip	      = nfct_get_attr_u32(obj, ATTR_SNAT_IPV4);
 			if (nfct_getobjopt(ct, NFCT_GOPT_IS_SNAT) &&
 			    ip == nfct_get_attr_u32(ct, ATTR_REPL_IPV4_DST))
 				has_srcnat = 1;
@@ -464,7 +468,7 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 			int ret = 0;
 
 			check_port = 1;
-			port = nfct_get_attr_u16(obj, ATTR_SNAT_PORT);
+			port	   = nfct_get_attr_u16(obj, ATTR_SNAT_PORT);
 			if (nfct_getobjopt(ct, NFCT_GOPT_IS_SPAT) &&
 			    port == nfct_get_attr_u16(ct, ATTR_REPL_PORT_DST))
 				ret = 1;
@@ -476,16 +480,15 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 				has_srcnat = 1;
 		}
 		if (!check_address && !check_port &&
-		    (nfct_getobjopt(ct, NFCT_GOPT_IS_SNAT) ||
-		     nfct_getobjopt(ct, NFCT_GOPT_IS_SPAT)))
-		  	has_srcnat = 1;
+		    (nfct_getobjopt(ct, NFCT_GOPT_IS_SNAT) || nfct_getobjopt(ct, NFCT_GOPT_IS_SPAT)))
+			has_srcnat = 1;
 	}
 	if (check_dstnat) {
 		int check_address = 0, check_port = 0;
 
 		if (nfct_attr_is_set(obj, ATTR_DNAT_IPV4)) {
 			check_address = 1;
-			ip = nfct_get_attr_u32(obj, ATTR_DNAT_IPV4);
+			ip	      = nfct_get_attr_u32(obj, ATTR_DNAT_IPV4);
 			if (nfct_getobjopt(ct, NFCT_GOPT_IS_DNAT) &&
 			    ip == nfct_get_attr_u32(ct, ATTR_REPL_IPV4_SRC))
 				has_dstnat = 1;
@@ -494,7 +497,7 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 			int ret = 0;
 
 			check_port = 1;
-			port = nfct_get_attr_u16(obj, ATTR_DNAT_PORT);
+			port	   = nfct_get_attr_u16(obj, ATTR_DNAT_PORT);
 			if (nfct_getobjopt(ct, NFCT_GOPT_IS_DPAT) &&
 			    port == nfct_get_attr_u16(ct, ATTR_REPL_PORT_SRC))
 				ret = 1;
@@ -506,14 +509,12 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 				has_dstnat = 1;
 		}
 		if (!check_address && !check_port &&
-		    (nfct_getobjopt(ct, NFCT_GOPT_IS_DNAT) ||
-		     nfct_getobjopt(ct, NFCT_GOPT_IS_DPAT)))
+		    (nfct_getobjopt(ct, NFCT_GOPT_IS_DNAT) || nfct_getobjopt(ct, NFCT_GOPT_IS_DPAT)))
 			has_dstnat = 1;
 	}
 	if (cmd->options & CT_OPT_ANY_NAT)
 		return !(has_srcnat || has_dstnat);
-	else if ((cmd->options & CT_OPT_SRC_NAT) &&
-		 (cmd->options & CT_OPT_DST_NAT))
+	else if ((cmd->options & CT_OPT_SRC_NAT) && (cmd->options & CT_OPT_DST_NAT))
 		return !(has_srcnat && has_dstnat);
 	else if (cmd->options & CT_OPT_SRC_NAT)
 		return !has_srcnat;
@@ -525,23 +526,19 @@ static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 
 static int mark_cmp(const struct u32_mask *m, const struct nf_conntrack *ct)
 {
-	return nfct_attr_is_set(ct, ATTR_MARK) &&
-		(nfct_get_attr_u32(ct, ATTR_MARK) & m->mask) == m->value;
+	return nfct_attr_is_set(ct, ATTR_MARK) && (nfct_get_attr_u32(ct, ATTR_MARK) & m->mask) == m->value;
 }
 
 static int filter_mark(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 {
 	const struct ct_tmpl *tmpl = &cmd->tmpl;
 
-	if ((cmd->options & CT_OPT_MARK) &&
-	     !mark_cmp(&tmpl->mark, ct))
+	if ((cmd->options & CT_OPT_MARK) && !mark_cmp(&tmpl->mark, ct))
 		return 1;
 	return 0;
 }
 
-
-static int
-filter_label(const struct nf_conntrack *ct, const struct ct_tmpl *tmpl)
+static int filter_label(const struct nf_conntrack *ct, const struct ct_tmpl *tmpl)
 {
 	if (tmpl->label == NULL)
 		return 0;
@@ -551,9 +548,8 @@ filter_label(const struct nf_conntrack *ct, const struct ct_tmpl *tmpl)
 		return 1;
 
 	for (unsigned int i = 0; i <= nfct_bitmask_maxbit(tmpl->label); i++) {
-		if (nfct_bitmask_test_bit(tmpl->label, i) &&
-		    !nfct_bitmask_test_bit(ctb, i))
-				return 1;
+		if (nfct_bitmask_test_bit(tmpl->label, i) && !nfct_bitmask_test_bit(ctb, i))
+			return 1;
 	}
 
 	return 0;
@@ -564,26 +560,21 @@ static struct ct_network {
 	union ct_address network;
 } dir2network[2];
 
-static const int famdir2attr[2][2] = {
-	{ ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV4_DST },
-	{ ATTR_ORIG_IPV6_SRC, ATTR_ORIG_IPV6_DST }
-};
+static const int famdir2attr[2][2] = { { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV4_DST },
+				       { ATTR_ORIG_IPV6_SRC, ATTR_ORIG_IPV6_DST } };
 
-static int
-nfct_ip6_net_cmp(const union ct_address *addr, const struct ct_network *net)
+static int nfct_ip6_net_cmp(const union ct_address *addr, const struct ct_network *net)
 {
 	int i;
-	for (i=0;i<4;i++)
+	for (i = 0; i < 4; i++)
 		if ((addr->v6[i] & net->netmask.v6[i]) != net->network.v6[i])
 			return 1;
 	return 0;
 }
 
-static int
-nfct_ip_net_cmp(int family, const union ct_address *addr,
-		const struct ct_network *net)
+static int nfct_ip_net_cmp(int family, const union ct_address *addr, const struct ct_network *net)
 {
-	switch(family) {
+	switch (family) {
 	case AF_INET:
 		return (addr->v4 & net->netmask.v4) != net->network.v4;
 	case AF_INET6:
@@ -593,8 +584,7 @@ nfct_ip_net_cmp(int family, const union ct_address *addr,
 	}
 }
 
-static int
-nfct_filter_network_direction(const struct nf_conntrack *ct, enum ct_direction dir, int family)
+static int nfct_filter_network_direction(const struct nf_conntrack *ct, enum ct_direction dir, int family)
 {
 	const union ct_address *address;
 	enum nf_conntrack_attr attr;
@@ -603,14 +593,13 @@ nfct_filter_network_direction(const struct nf_conntrack *ct, enum ct_direction d
 	if (nfct_get_attr_u8(ct, ATTR_ORIG_L3PROTO) != family)
 		return 1;
 
-	attr = famdir2attr[family == AF_INET6][dir];
+	attr	= famdir2attr[family == AF_INET6][dir];
 	address = nfct_get_attr(ct, attr);
 
 	return nfct_ip_net_cmp(family, address, net);
 }
 
-static int
-filter_network(const struct ct_cmd *cmd, const struct nf_conntrack *ct, int family)
+static int filter_network(const struct ct_cmd *cmd, const struct nf_conntrack *ct, int family)
 {
 	if (cmd->options & CT_OPT_MASK_SRC) {
 		if (nfct_filter_network_direction(ct, DIR_SRC, family))
@@ -624,25 +613,19 @@ filter_network(const struct ct_cmd *cmd, const struct nf_conntrack *ct, int fami
 	return 0;
 }
 
-#define CT_COMPARISON (CT_OPT_PROTO | CT_OPT_ORIG | CT_OPT_REPL | \
-		       CT_OPT_MARK | CT_OPT_SECMARK |  CT_OPT_STATUS | \
-		       CT_OPT_ID | CT_OPT_ZONE | CT_OPT_LABEL | \
-		       CT_OPT_ORIG_ZONE | CT_OPT_REPL_ZONE)
+#define CT_COMPARISON                                                                                        \
+	(CT_OPT_PROTO | CT_OPT_ORIG | CT_OPT_REPL | CT_OPT_MARK | CT_OPT_SECMARK | CT_OPT_STATUS |           \
+	 CT_OPT_ID | CT_OPT_ZONE | CT_OPT_LABEL | CT_OPT_ORIG_ZONE | CT_OPT_REPL_ZONE)
 
-static int
-nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct,
-	    const struct ct_tmpl *tmpl)
+static int nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct, const struct ct_tmpl *tmpl)
 {
 	struct nf_conntrack *obj = cmd->tmpl.ct;
 
-	if (filter_nat(cmd, ct) ||
-	    filter_mark(cmd, ct) ||
-	    filter_label(ct, tmpl) ||
+	if (filter_nat(cmd, ct) || filter_mark(cmd, ct) || filter_label(ct, tmpl) ||
 	    filter_network(cmd, ct, cmd->family))
 		return 1;
 
-	if (cmd->options & CT_COMPARISON &&
-	    !nfct_cmp(obj, ct, NFCT_CMP_ALL | NFCT_CMP_MASK))
+	if (cmd->options & CT_COMPARISON && !nfct_cmp(obj, ct, NFCT_CMP_ALL | NFCT_CMP_MASK))
 		return 1;
 
 	return 0;
