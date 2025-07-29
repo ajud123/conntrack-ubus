@@ -13,6 +13,7 @@
 
 #include "protocols/tcp.h"
 #include "protocols/udp.h"
+#include "protocols/udplite.h"
 #include "protocols/dccp.h"
 #include "protocols/gre.h"
 #include "protocols/icmp.h"
@@ -37,7 +38,7 @@ static const struct proto_ent protocols[] = {
 	{ .name = "sctp", .protonum = IPPROTO_SCTP, .verify = verify_sctp },
 	{ .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
 	{ .name = "udp", .protonum = IPPROTO_UDP, .verify = verify_udp },
-	{ .name = "udplite", .protonum = IPPROTO_UDPLITE },
+	{ .name = "udplite", .protonum = IPPROTO_UDPLITE, .verify = verify_udplite },
 	{ .name = 0 }
 };
 

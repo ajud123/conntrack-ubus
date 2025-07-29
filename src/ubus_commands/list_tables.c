@@ -94,16 +94,20 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		options |= CT_OPT_PROTO;
 		char *protostr		    = blobmsg_get_string(tb[LIST_PROTO]);
 		const struct proto_ent *ent = set_protocol(ct_cmd, protostr);
-		char *args		    = verify_protocol_args(ct_cmd, ent, tb, cmd, LIST_ARGS);
-		if (args) {
-			blobmsg_add_u32(&b, "errcode", 12);
-			blobmsg_add_string(&b, "message", args);
-			ubus_send_reply(ctx, req, b.head);
-			blob_buf_free(&b);
-			free_sock(sock);
-			return UBUS_STATUS_INVALID_ARGUMENT;
-		}
-		protonum = ent->protonum;
+                if(ent){
+                        char *args		    = verify_protocol_args(ct_cmd, ent, tb, cmd, LIST_ARGS);
+                        if (args) {
+                                blobmsg_add_u32(&b, "errcode", 12);
+                                blobmsg_add_string(&b, "message", args);
+                                ubus_send_reply(ctx, req, b.head);
+                                blob_buf_free(&b);
+                                free_sock(sock);
+                                return UBUS_STATUS_INVALID_ARGUMENT;
+                        }
+                        protonum = ent->protonum;
+                } else {
+                        protonum = -1;
+                }
 	}
 
 	if (protonum < 0) {
