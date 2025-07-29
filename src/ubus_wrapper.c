@@ -9,7 +9,7 @@
 
 #include "ubus_cmd_common.h"
 #include "ubus_commands/list_tables.h"
-#include "ubus_commands/delete_table.h"
+// #include "ubus_commands/delete_table.h"
 
 /*
  * Policy for settings
@@ -55,7 +55,7 @@
 
 static const struct ubus_method conntrack_methods[] = {
 	UBUS_METHOD("list_table", list_tables_command, filter_policy),
-	UBUS_METHOD("modify_table", modify_table_entry_command, modify_table_policy)
+	// UBUS_METHOD("modify_table", modify_table_entry_command, modify_table_policy)
 };
 
 /*

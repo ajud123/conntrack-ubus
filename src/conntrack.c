@@ -47,49 +47,6 @@ struct nfct_mnl_socket {
 	uint32_t portid;
 };
 
-struct u32_mask {
-	uint32_t value;
-	uint32_t mask;
-};
-
-/* These are the template objects that are used to send commands. */
-struct ct_tmpl {
-	struct nf_conntrack *ct;
-	struct nf_expect *exp;
-	/* Expectations require the expectation tuple and the mask. */
-	struct nf_conntrack *exptuple, *mask;
-
-	/* Allows filtering/setting specific bits in the ctmark */
-	struct u32_mask mark;
-
-	/* Allow to filter by mark from kernel-space. */
-	struct nfct_filter_dump_mark filter_mark_kernel;
-	bool filter_mark_kernel_set;
-
-	/* Allow to filter by status from kernel-space. */
-	struct nfct_filter_dump_mark filter_status_kernel;
-	bool filter_status_kernel_set;
-
-	/* Allows filtering by ctlabels */
-	struct nfct_bitmask *label;
-
-	/* Allows setting/removing specific ctlabels */
-	struct nfct_bitmask *label_modify;
-};
-
-struct ct_cmd {
-	struct list_head list;
-	unsigned int command;
-	unsigned int cmd;
-	unsigned int type;
-	unsigned int event_mask;
-	int options;
-	int family;
-	int protonum;
-	size_t socketbuffersize;
-	struct ct_tmpl tmpl;
-};
-
 struct nfct_mnl_socket *init_sock(unsigned int events)
 {
 	struct nfct_mnl_socket *sock = calloc(1, sizeof(struct nfct_mnl_socket));
@@ -202,7 +159,7 @@ int set_family(int *family, int new)
 	return 1;
 }
 
-int parse_address(const int opt, const char *address, struct ct_cmd *cmd, union ct_address *ad, int *family,
+int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask, union ct_address *ad, int *family,
 		  unsigned int *options)
 {
 	int mask, maskopt;
@@ -219,9 +176,9 @@ int parse_address(const int opt, const char *address, struct ct_cmd *cmd, union 
 	else if (mask == -2)
 		return -4; //Invalid netmask
 
-	nfct_set_addr_opt(opt, cmd->tmpl.ct, ad, l3protonum, options);
+	nfct_set_addr_opt(opt, ct, ad, l3protonum, options);
 
-	if (mask == -1 || !maskopt || cmd->tmpl.mask == NULL)
+	if (mask == -1 || !maskopt || ctmask == NULL)
 		return 1;
 
 	switch (l3protonum) {
@@ -237,7 +194,7 @@ int parse_address(const int opt, const char *address, struct ct_cmd *cmd, union 
 		break;
 	}
 
-	nfct_set_addr_opt(maskopt, cmd->tmpl.mask, ad, l3protonum, options);
+	nfct_set_addr_opt(maskopt, ctmask, ad, l3protonum, options);
 
 	return 1;
 }
@@ -698,8 +655,62 @@ static int dump_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, v
 	return NFCT_CB_CONTINUE;
 }
 
-// Returns 0 on success
-int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
+static void
+nfct_network_attr_prepare(const int family, enum ct_direction dir,
+			  const struct ct_tmpl *tmpl)
+{
+	const union ct_address *address, *netmask;
+	enum nf_conntrack_attr attr;
+	int i;
+	struct ct_network *net = &dir2network[dir];
+
+	attr = famdir2attr[family == AF_INET6][dir];
+
+	address = nfct_get_attr(tmpl->ct, attr);
+	netmask = nfct_get_attr(tmpl->mask, attr);
+
+	switch(family) {
+	case AF_INET:
+		net->network.v4 = address->v4 & netmask->v4;
+		break;
+	case AF_INET6:
+		for (i=0;i<4;i++)
+			net->network.v6[i] = address->v6[i] & netmask->v6[i];
+		break;
+	}
+
+	memcpy(&net->netmask, netmask, sizeof(union ct_address));
+
+	/* avoid exact source matching */
+	nfct_attr_unset(tmpl->ct, attr);
+}
+
+static char *nfct_filter_init(const struct ct_cmd *cmd)
+{
+	const struct ct_tmpl *tmpl = &cmd->tmpl;
+	int family = cmd->family;
+
+	if (cmd->options & CT_OPT_MASK_SRC) {
+                if(family == AF_UNSPEC)
+                        return "Unspecified family.";
+		// assert(family != AF_UNSPEC);
+		if (!(cmd->options & CT_OPT_ORIG_SRC))
+                        return "Can't use mask-src without src";
+		nfct_network_attr_prepare(family, DIR_SRC, tmpl);
+	}
+
+	if (cmd->options & CT_OPT_MASK_DST) {
+                if(family == AF_UNSPEC)
+                        return "Unspecified family.";
+		if (!(cmd->options & CT_OPT_ORIG_DST))
+                        return "Can't use mask-dst without dst";
+		nfct_network_attr_prepare(family, DIR_DST, tmpl);
+	}
+        return NULL;
+}
+
+// Returns NULL on success
+char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
 {
 	(void)cmd;
 	(void)sock;
@@ -722,9 +733,14 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 			break;
 		case CT_TABLE_CONNTRACK: {
 			struct nfct_filter_dump *filter_dump;
+                        char *msg = nfct_filter_init(cmd);
+                        if(msg){
+                                return msg;
+                        }
+
 			filter_dump = nfct_filter_dump_create();
 			if (filter_dump == NULL)
-				return -1;
+				return "Failed to create NFCT filter dump";
 			nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, ct_list_dump_cb,
 					    cmd, filter_dump, &callback_data);
@@ -740,7 +756,7 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 		struct nfct_handle *cth;
 		cth = nfct_open(EXPECT, 0);
 		if (!cth)
-			return -4;
+			return "Failed to open a conntrack handler.";
 
 		nfexp_callback_register(cth, NFCT_T_ALL, dump_exp_cb, buf);
 		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
@@ -749,9 +765,9 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 	}
 
 	default:
-		return -3;
+		return "Command not found";
 	}
 	if (res < 0)
-		return -2;
+		return "Something went wrong";
 	return 0;
 }

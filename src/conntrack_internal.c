@@ -13,53 +13,10 @@ struct nfct_mnl_socket {
 	uint32_t portid;
 };
 
-struct u32_mask {
-	uint32_t value;
-	uint32_t mask;
-};
-
 struct addr_parse {
 	struct in_addr addr;
 	struct in6_addr addr6;
 	unsigned int family;
-};
-
-/* These are the template objects that are used to send commands. */
-struct ct_tmpl {
-	struct nf_conntrack *ct;
-	struct nf_expect *exp;
-	/* Expectations require the expectation tuple and the mask. */
-	struct nf_conntrack *exptuple, *mask;
-
-	/* Allows filtering/setting specific bits in the ctmark */
-	struct u32_mask mark;
-
-	/* Allow to filter by mark from kernel-space. */
-	struct nfct_filter_dump_mark filter_mark_kernel;
-	bool filter_mark_kernel_set;
-
-	/* Allow to filter by status from kernel-space. */
-	struct nfct_filter_dump_mark filter_status_kernel;
-	bool filter_status_kernel_set;
-
-	/* Allows filtering by ctlabels */
-	struct nfct_bitmask *label;
-
-	/* Allows setting/removing specific ctlabels */
-	struct nfct_bitmask *label_modify;
-};
-
-struct ct_cmd {
-	struct list_head list;
-	unsigned int command;
-	unsigned int cmd;
-	unsigned int type;
-	unsigned int event_mask;
-	int options;
-	int family;
-	int protonum;
-	size_t socketbuffersize;
-	struct ct_tmpl tmpl;
 };
 
 static struct nlmsghdr *nfct_mnl_nlmsghdr_put(char *buf, uint16_t subsys, uint16_t type, uint16_t flags,

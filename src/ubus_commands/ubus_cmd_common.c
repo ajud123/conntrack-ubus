@@ -1,11 +1,14 @@
 #include "ubus_cmd_common.h"
 #include "../conntrack.h"
+#include <libnetfilter_conntrack/libnetfilter_conntrack.h>
+
 int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context *ctx,
-	       struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct ct_cmd *ct_cmd,
-	       union ct_address *ad, int *family, unsigned int *options, int tb_idx, char opt)
+		struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct nf_conntrack *ct,
+		struct nf_conntrack *mask, union ct_address *ad, int *family, unsigned int *options,
+		int tb_idx, char opt)
 {
 	char *str  = blobmsg_get_string(tb[tb_idx]);
-	int status = parse_address(opt, str, ct_cmd, ad, family, options);
+	int status = parse_address(opt, str, ct, mask, ad, family, options);
 	if (status != 1) {
 		int err = (status * -1) + 7;
 		blobmsg_add_u32(b, "errcode", err);

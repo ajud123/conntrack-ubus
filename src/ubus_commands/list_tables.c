@@ -121,27 +121,17 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		free_sock(sock);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
-
-	if (tb[SRC]) {
-		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, SRC, 's');
-		if (status != 0) {
+	for (int i = SRC; i <= RDST; i++) {
+		if (!tb[i])
+			continue;
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd->tmpl.ct, ct_cmd->tmpl.mask, &ad, &family, &options, i, i);
+		if (status != 0)
 			return UBUS_STATUS_INVALID_ARGUMENT;
-		}
 	}
-	if (tb[DST]) {
-		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, DST, 'd');
-		if (status != 0) {
-			return UBUS_STATUS_INVALID_ARGUMENT;
-		}
-	}
-	if (tb[RSRC]) {
-		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, RSRC, 'r');
-		if (status != 0) {
-			return UBUS_STATUS_INVALID_ARGUMENT;
-		}
-	}
-	if (tb[RDST]) {
-		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, RDST, 'q');
+	for (int i = MASK_SRC; i <= MASK_DEST; i++) {
+		if (!tb[i])
+			continue;
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd->tmpl.mask, NULL, &ad, &family, &options, i, i);
 		if (status != 0) {
 			return UBUS_STATUS_INVALID_ARGUMENT;
 		}
@@ -151,8 +141,14 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 
 	// execute the command
 	void *cookie = blobmsg_open_array(&b, "entries");
-	do_list_command(ct_cmd, sock, &b);
+	char *errormsg = do_list_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
+        if(errormsg != NULL){
+                blob_buf_free(&b);
+                blob_buf_init(&b, 0);
+                blobmsg_add_u32(&b, "errcode", 13);
+		blobmsg_add_string(&b, "message", errormsg);
+        }
 
 	ubus_send_reply(ctx, req, b.head);
 	blob_buf_free(&b);

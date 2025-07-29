@@ -37,9 +37,9 @@ const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto);
  * 
  * -4 if netmask is invalid
  */
-int parse_address(const int opt, const char *address, struct ct_cmd *cmd, union ct_address *ad, int *family,
+int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask, union ct_address *ad, int *family,
 		  unsigned int *options);
 
 // commands
-int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
+char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
 #endif

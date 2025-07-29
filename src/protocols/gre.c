@@ -29,6 +29,7 @@ static char gre_commands_v_options[NUMBER_OF_CMD][GRE_OPT_MAX] =
 	[EXP_FLUSH_BIT]		= {0,0,0,0,0,0,0,0},
 };
 
+
 static char *parse_option(int c, char *optarg,
 			 struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,

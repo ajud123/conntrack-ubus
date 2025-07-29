@@ -2,16 +2,17 @@
 #define CT_UBUS_CT_COMMON
 #include <libnetfilter_conntrack/libnetfilter_conntrack.h>
 #include <libnetfilter_conntrack/libnetfilter_conntrack_tcp.h>
+#include <libubox/list.h>
+
 struct nfct_mnl_socket;
 struct ct_cmd;
 struct blob_attr;
 
-
 struct proto_ent {
 	const char *name;
 	const int protonum;
-        char *(*verify)(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
-        struct nf_conntrack *mask, struct nf_conntrack *exptuple);
+	char *(*verify)(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct,
+			struct nf_conntrack *mask, struct nf_conntrack *exptuple);
 };
 
 union ct_address {
@@ -19,18 +20,58 @@ union ct_address {
 	uint32_t v6[4];
 };
 
+struct u32_mask {
+	uint32_t value;
+	uint32_t mask;
+};
+
+/* These are the template objects that are used to send commands. */
+struct ct_tmpl {
+	struct nf_conntrack *ct;
+	struct nf_expect *exp;
+	/* Expectations require the expectation tuple and the mask. */
+	struct nf_conntrack *exptuple, *mask;
+
+	/* Allows filtering/setting specific bits in the ctmark */
+	struct u32_mask mark;
+
+	/* Allow to filter by mark from kernel-space. */
+	struct nfct_filter_dump_mark filter_mark_kernel;
+	bool filter_mark_kernel_set;
+
+	/* Allow to filter by status from kernel-space. */
+	struct nfct_filter_dump_mark filter_status_kernel;
+	bool filter_status_kernel_set;
+
+	/* Allows filtering by ctlabels */
+	struct nfct_bitmask *label;
+
+	/* Allows setting/removing specific ctlabels */
+	struct nfct_bitmask *label_modify;
+};
+
+struct ct_cmd {
+	struct list_head list;
+	unsigned int command;
+	unsigned int cmd;
+	unsigned int type;
+	unsigned int event_mask;
+	int options;
+	int family;
+	int protonum;
+	size_t socketbuffersize;
+	struct ct_tmpl tmpl;
+};
+
 static const int opt2maskopt[] = {
-	['s'] = '{', //source ip
-	['d'] = '}', // dest ip
-	['g'] = 0,
-	['j'] = 0,
-	['n'] = 0,
-	['r'] = 0, // reply source
-	['q'] = 0, // reply dest
-	['{'] = 0,
-	['}'] = 0,
-	['['] = '{', // tuple src
-	[']'] = '}' // tuple dest
+	[1]   = 12, //source ip
+	[2]   = 13, // dest ip
+	['g'] = 0,  ['j'] = 0, ['n'] = 0,
+	[3]   = 0, // reply source
+	[4]   = 0, // reply dest
+	['{'] = 0,  ['}'] = 0,
+	['['] = 12, // tuple src
+	[']'] = 13 // tuple dest
 };
 
 // Table types
@@ -172,10 +213,9 @@ enum ct_options {
 	CT_OPT_LABELMAP	    = (1 << CT_OPT_LABELMAP_BIT),
 };
 
-
 static const int opt2type[] = {
-	['s'] = CT_OPT_ORIG_SRC,  ['d'] = CT_OPT_ORIG_DST,  ['r'] = CT_OPT_REPL_SRC,
-	['q'] = CT_OPT_REPL_DST,  ['{'] = CT_OPT_MASK_SRC,  ['}'] = CT_OPT_MASK_DST,
+	[1] = CT_OPT_ORIG_SRC,	  [2] = CT_OPT_ORIG_DST,    [3] = CT_OPT_REPL_SRC,
+	[4] = CT_OPT_REPL_DST,	  [12] = CT_OPT_MASK_SRC,   [13] = CT_OPT_MASK_DST,
 	['['] = CT_OPT_EXP_SRC,	  [']'] = CT_OPT_EXP_DST,   ['n'] = CT_OPT_SRC_NAT,
 	['g'] = CT_OPT_DST_NAT,	  ['m'] = CT_OPT_MARK,	    ['c'] = CT_OPT_SECMARK,
 	['i'] = CT_OPT_ID,	  ['j'] = CT_OPT_ANY_NAT,   ['w'] = CT_OPT_ZONE,
@@ -184,12 +224,12 @@ static const int opt2type[] = {
 };
 
 static const int opt2attr[] = {
-	['s'] = ATTR_ORIG_L3PROTO, ['d'] = ATTR_ORIG_L3PROTO, ['g'] = ATTR_ORIG_L3PROTO,
-	['n'] = ATTR_ORIG_L3PROTO, ['r'] = ATTR_REPL_L3PROTO, ['q'] = ATTR_REPL_L3PROTO,
-	['{'] = ATTR_ORIG_L3PROTO, ['}'] = ATTR_ORIG_L3PROTO, ['['] = ATTR_ORIG_L3PROTO,
-	[']'] = ATTR_ORIG_L3PROTO, ['m'] = ATTR_MARK,	      ['c'] = ATTR_SECMARK,
-	['i'] = ATTR_ID,	   ['w'] = ATTR_ZONE,	      ['l'] = ATTR_CONNLABELS,
-	['<'] = ATTR_CONNLABELS,   ['>'] = ATTR_CONNLABELS,   ['('] = ATTR_ORIG_ZONE,
+	[1] = ATTR_ORIG_L3PROTO,   [2] = ATTR_ORIG_L3PROTO,  ['g'] = ATTR_ORIG_L3PROTO,
+	['n'] = ATTR_ORIG_L3PROTO, [3] = ATTR_REPL_L3PROTO,  [4] = ATTR_REPL_L3PROTO,
+	[12] = ATTR_ORIG_L3PROTO,  [13] = ATTR_ORIG_L3PROTO, ['['] = ATTR_ORIG_L3PROTO,
+	[']'] = ATTR_ORIG_L3PROTO, ['m'] = ATTR_MARK,	     ['c'] = ATTR_SECMARK,
+	['i'] = ATTR_ID,	   ['w'] = ATTR_ZONE,	     ['l'] = ATTR_CONNLABELS,
+	['<'] = ATTR_CONNLABELS,   ['>'] = ATTR_CONNLABELS,  ['('] = ATTR_ORIG_ZONE,
 	[')'] = ATTR_REPL_ZONE,
 };
 
@@ -223,6 +263,7 @@ static char *errors[] __attribute__((used)) = {
 	[10] = "CIDR notation not allowed.",
 	[11] = "Invalid netmask.",
 	[12] = "Incorrect protocol args.",
+	[13] = "Failed to execute command.",
 };
 
 #endif
