@@ -209,4 +209,20 @@ static const int opt2family_attr[][2] = {
 #define NUMBER_OF_CMD _CT_BIT_MAX
 #define NUMBER_OF_OPT 30
 
+static char *errors[] __attribute__((used)) = {
+	[0]  = "Success.",
+	[1]  = "Could not init nfct socket.",
+	[2]  = "Out of memory.",
+	[3]  = "Invalid table name.",
+	[4]  = "Unsupported layer 3 protocol.",
+	[5]  = "Unsupported layer 4 protocol.",
+	[6]  = "Can only update entries in the 'conntrack' table.",
+	[7]  = "Invalid modification mode.",
+	[8]  = "Can't determine address family.",
+	[9]  = "Address family mismatch.",
+	[10] = "CIDR notation not allowed.",
+	[11] = "Invalid netmask.",
+	[12] = "Incorrect protocol args.",
+};
+
 #endif

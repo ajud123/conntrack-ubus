@@ -1,5 +1,6 @@
 #include "list_tables.h"
 #include "../conntrack.h"
+#include "ubus_cmd_common.h"
 
 /*
  * This should perform a query for the user provided table, or the `conntrack` table if unspecified
@@ -11,11 +12,11 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 {
 	(void)obj;
 	(void)method;
-	struct blob_attr *tb[__MAX__LIST_TABLE];
+	struct blob_attr *tb[__MAX__SETTINGS];
 	struct blob_buf b = {};
 	blob_buf_init(&b, 0);
 
-	blobmsg_parse(list_table_policy, __MAX__LIST_TABLE, tb, blob_data(msg), blob_len(msg));
+	blobmsg_parse(filter_policy, __MAX__SETTINGS, tb, blob_data(msg), blob_len(msg));
 
 	// init socket and others
 	struct nfct_mnl_socket *sock = init_sock(0);
@@ -47,8 +48,8 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 
 	// perform setup
 	int type = CT_TABLE_CONNTRACK;
-	if (tb[LIST_TABLE]) {
-		char *tablestr = blobmsg_get_string(tb[LIST_TABLE]);
+	if (tb[TABLE]) {
+		char *tablestr = blobmsg_get_string(tb[TABLE]);
 		type	       = get_table_type(tablestr);
 	}
 
@@ -56,10 +57,11 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	int cmd;
 	int protonum = 0, family = AF_UNSPEC;
 	unsigned int options = 0;
+	union ct_address ad;
 
-	if (tb[LIST_FAMILY]) {
+	if (tb[FAMILY]) {
 		options |= CT_OPT_FAMILY;
-		char *familystr = blobmsg_get_string(tb[LIST_FAMILY]);
+		char *familystr = blobmsg_get_string(tb[FAMILY]);
 		int _family	= get_family(familystr);
 		set_family(&family, _family);
 	}
@@ -90,24 +92,24 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
-	if (tb[LIST_PROTO]) {
+	if (tb[PROTO]) {
 		options |= CT_OPT_PROTO;
-		char *protostr		    = blobmsg_get_string(tb[LIST_PROTO]);
+		char *protostr		    = blobmsg_get_string(tb[PROTO]);
 		const struct proto_ent *ent = set_protocol(ct_cmd, protostr);
-                if(ent){
-                        char *args		    = verify_protocol_args(ct_cmd, ent, tb, cmd, LIST_ARGS);
-                        if (args) {
-                                blobmsg_add_u32(&b, "errcode", 12);
-                                blobmsg_add_string(&b, "message", args);
-                                ubus_send_reply(ctx, req, b.head);
-                                blob_buf_free(&b);
-                                free_sock(sock);
-                                return UBUS_STATUS_INVALID_ARGUMENT;
-                        }
-                        protonum = ent->protonum;
-                } else {
-                        protonum = -1;
-                }
+		if (ent) {
+			char *args = verify_protocol_args(ct_cmd, ent, tb, cmd, ARGS);
+			if (args) {
+				blobmsg_add_u32(&b, "errcode", 12);
+				blobmsg_add_string(&b, "message", args);
+				ubus_send_reply(ctx, req, b.head);
+				blob_buf_free(&b);
+				free_sock(sock);
+				return UBUS_STATUS_INVALID_ARGUMENT;
+			}
+			protonum = ent->protonum;
+		} else {
+			protonum = -1;
+		}
 	}
 
 	if (protonum < 0) {
@@ -118,6 +120,31 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		blob_buf_free(&b);
 		free_sock(sock);
 		return UBUS_STATUS_INVALID_ARGUMENT;
+	}
+
+	if (tb[SRC]) {
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, SRC, 's');
+		if (status != 0) {
+			return UBUS_STATUS_INVALID_ARGUMENT;
+		}
+	}
+	if (tb[DST]) {
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, DST, 'd');
+		if (status != 0) {
+			return UBUS_STATUS_INVALID_ARGUMENT;
+		}
+	}
+	if (tb[RSRC]) {
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, RSRC, 'r');
+		if (status != 0) {
+			return UBUS_STATUS_INVALID_ARGUMENT;
+		}
+	}
+	if (tb[RDST]) {
+		int status = handle_addr(tb, &b, ctx, req, sock, ct_cmd, &ad, &family, &options, RDST, 'q');
+		if (status != 0) {
+			return UBUS_STATUS_INVALID_ARGUMENT;
+		}
 	}
 
 	apply_ct_cmd_settings(ct_cmd, command, cmd, options, family, type, protonum, 0, 0);

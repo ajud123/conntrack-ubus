@@ -7,6 +7,7 @@
 #include <getopt.h>
 #include <arpa/inet.h>
 
+#include "ubus_cmd_common.h"
 #include "ubus_commands/list_tables.h"
 #include "ubus_commands/delete_table.h"
 
@@ -16,12 +17,8 @@
 // enum {
 // 	SRC,
 // 	DST,
-// 	SPORT,
-// 	DPORT,
 // 	RSRC,
 // 	RDST,
-// 	RSPORT,
-// 	RDPORT,
 // 	PROTO,
 // 	FAMILY,
 // 	TIMEOUT,
@@ -29,23 +26,17 @@
 // 	ZONE,
 // 	ORIGZONE,
 // 	REPLYZONE,
-// 	BUFSIZE,
 // 	MASK_SRC,
 // 	MASK_DEST,
-// 	MASK_SPORT,
-// 	MASK_DPORT,
+//      ARGS,
 // 	__MAX__SETTINGS
 // };
 
-// static const struct blobmsg_policy settings_policy[] = {
+// static const struct blobmsg_policy filter_policy[] = {
 // 	[SRC]	     = { .name = "src", .type = BLOBMSG_TYPE_STRING },
 // 	[DST]	     = { .name = "dst", .type = BLOBMSG_TYPE_STRING },
-// 	[SPORT]	     = { .name = "sport", .type = BLOBMSG_TYPE_INT32 },
-// 	[DPORT]	     = { .name = "dport", .type = BLOBMSG_TYPE_INT32 },
 // 	[RSRC]	     = { .name = "reply_src", .type = BLOBMSG_TYPE_STRING },
 // 	[RDST]	     = { .name = "reply_dst", .type = BLOBMSG_TYPE_STRING },
-// 	[RSPORT]     = { .name = "reply_sport", .type = BLOBMSG_TYPE_INT32 },
-// 	[RDPORT]     = { .name = "reply_dport", .type = BLOBMSG_TYPE_INT32 },
 // 	[PROTO]	     = { .name = "protocol", .type = BLOBMSG_TYPE_STRING },
 // 	[FAMILY]     = { .name = "family", .type = BLOBMSG_TYPE_STRING },
 // 	[TIMEOUT]    = { .name = "timeout", .type = BLOBMSG_TYPE_INT32 },
@@ -53,11 +44,9 @@
 // 	[ZONE]	     = { .name = "zone", .type = BLOBMSG_TYPE_STRING },
 // 	[ORIGZONE]   = { .name = "orig_zone", .type = BLOBMSG_TYPE_STRING },
 // 	[REPLYZONE]  = { .name = "reply_zone", .type = BLOBMSG_TYPE_STRING },
-// 	[BUFSIZE]    = { .name = "bufsize", .type = BLOBMSG_TYPE_INT32 },
 // 	[MASK_SRC]   = { .name = "mask_src", .type = BLOBMSG_TYPE_STRING },
 // 	[MASK_DEST]  = { .name = "mask_dst", .type = BLOBMSG_TYPE_STRING },
-// 	[MASK_SPORT] = { .name = "mask_sport", .type = BLOBMSG_TYPE_INT32 },
-// 	[MASK_DPORT] = { .name = "mask_dport", .type = BLOBMSG_TYPE_INT32 }
+// 	[ARGS]  = { .name = "args", .type = BLOBMSG_TYPE_ARRAY },
 // };
 
 /*
@@ -65,7 +54,7 @@
  */
 
 static const struct ubus_method conntrack_methods[] = {
-	UBUS_METHOD("list_table", list_tables_command, list_table_policy),
+	UBUS_METHOD("list_table", list_tables_command, filter_policy),
 	UBUS_METHOD("modify_table", modify_table_entry_command, modify_table_policy)
 };
 

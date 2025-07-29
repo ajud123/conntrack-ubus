@@ -3,17 +3,17 @@
 
 #include <libubus.h>
 
-/*
- * Policy for list_table method
- */
-enum { LIST_TABLE, LIST_FAMILY, LIST_PROTO, LIST_ARGS, __MAX__LIST_TABLE };
+// /*
+//  * Policy for list_table method
+//  */
+// enum { LIST_TABLE, LIST_FAMILY, LIST_PROTO, LIST_ARGS, __MAX__LIST_TABLE };
 
-static const struct blobmsg_policy list_table_policy[] = {
-	[LIST_TABLE]  = { .name = "table", .type = BLOBMSG_TYPE_STRING },
-	[LIST_FAMILY] = { .name = "family", .type = BLOBMSG_TYPE_STRING },
-	[LIST_PROTO]  = { .name = "proto", .type = BLOBMSG_TYPE_STRING },
-	[LIST_ARGS]   = { .name = "args", .type = BLOBMSG_TYPE_ARRAY }
-};
+// static const struct blobmsg_policy list_table_policy[] = {
+// 	[LIST_TABLE]  = { .name = "table", .type = BLOBMSG_TYPE_STRING },
+// 	[LIST_FAMILY] = { .name = "family", .type = BLOBMSG_TYPE_STRING },
+// 	[LIST_PROTO]  = { .name = "proto", .type = BLOBMSG_TYPE_STRING },
+// 	[LIST_ARGS]   = { .name = "args", .type = BLOBMSG_TYPE_ARRAY }
+// };
 
 /*
  * This should perform a query for the user provided table, or the `conntrack` table if unspecified

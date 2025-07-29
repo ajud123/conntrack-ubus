@@ -1,5 +1,6 @@
 #include "../conntrack.h"
 #include "delete_table.h"
+#include "ubus_cmd_common.h"
 #include <string.h>
 
 enum { UPDATE, DELETE, CREATE, UNKNOWN = -1 };
@@ -9,24 +10,6 @@ static const int cmd2type[2] = { CT_DELETE, EXP_DELETE };
 static const int cmd2bit[] = { 
 			       [CT_DELETE]  = CT_DELETE_BIT,
 			       [EXP_DELETE] = EXP_DELETE_BIT };
-
-int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context *ctx,
-	       struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct ct_cmd *ct_cmd,
-	       union ct_address *ad, int *family, unsigned int *options, int tb_idx, char opt)
-{
-	char *str  = blobmsg_get_string(tb[tb_idx]);
-	int status = parse_address(opt, str, ct_cmd, ad, family, options);
-	if (status != 1) {
-		int err = (status * -1) + 7;
-		blobmsg_add_u32(b, "errcode", err);
-		blobmsg_add_string(b, "message", errors[err]);
-		ubus_send_reply(ctx, req, b->head);
-		blob_buf_free(b);
-		free_sock(sock);
-		return UBUS_STATUS_INVALID_ARGUMENT;
-	}
-	return 0;
-}
 
 int modify_table_entry_command(struct ubus_context *ctx, struct ubus_object *obj,
 			       struct ubus_request_data *req, const char *method, struct blob_attr *msg)
