@@ -4,11 +4,34 @@
 #include <libubox/list.h>
 #include <libnetfilter_conntrack/libnetfilter_conntrack.h>
 #include "conntrack_internal.h"
+#include "conntrack_common.h"
 #include <string.h>
 
 #include <libubox/blobmsg_json.h>
 #include <libubus.h>
 #include <ubusmsg.h>
+
+#include "protocols/tcp.h"
+
+struct cb_data {
+	struct ct_cmd *cmd;
+	struct blob_buf *data;
+};
+
+enum ct_direction {
+	DIR_SRC = 0,
+	DIR_DST = 1,
+};
+
+static const struct proto_ent protocols[] = { { .name = "dccp", .protonum = IPPROTO_DCCP },
+					      { .name = "gre", .protonum = IPPROTO_GRE },
+					      { .name = "icmp", .protonum = IPPROTO_ICMP },
+					      { .name = "icmpv6", .protonum = IPPROTO_ICMPV6 },
+					      { .name = "sctp", .protonum = IPPROTO_SCTP },
+					      { .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
+					      { .name = "udp", .protonum = IPPROTO_UDP },
+					      { .name = "udplite", .protonum = IPPROTO_UDPLITE },
+					      { .name = 0 } };
 
 struct nfct_mnl_socket {
 	struct mnl_socket *mnl;
@@ -88,6 +111,21 @@ void free_sock(struct nfct_mnl_socket *sock)
 	free(sock);
 }
 
+int alloc_tmpl_objects(struct ct_cmd *cmd)
+{
+	cmd->tmpl.ct	   = nfct_new();
+	cmd->tmpl.exptuple = nfct_new();
+	cmd->tmpl.mask	   = nfct_new();
+	cmd->tmpl.exp	   = nfexp_new();
+
+	memset(&cmd->tmpl.mark, 0, sizeof(cmd->tmpl.mark));
+
+	// cur_tmpl = tmpl;
+
+	return cmd->tmpl.ct != NULL && cmd->tmpl.exptuple != NULL && cmd->tmpl.mask != NULL &&
+	       cmd->tmpl.exp != NULL;
+}
+
 int get_table_type(char *table)
 {
 	if (strncmp("expect", table, strlen(table)) == 0)
@@ -127,6 +165,72 @@ void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned
 	ct_cmd->protonum	 = protonum;
 	ct_cmd->event_mask	 = event_mask;
 	ct_cmd->socketbuffersize = socketbuffersize;
+}
+
+char *verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[], int command,
+			 int arr_idx)
+{
+	return ent->verify(tb, command, arr_idx, cmd->tmpl.ct, cmd->tmpl.mask, cmd->tmpl.exptuple);
+}
+
+const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto)
+{
+	for (int i = 0; protocols[i].name != 0; i++) {
+		if (strcmp(proto, protocols[i].name) == 0) {
+			nfct_set_attr_u8(cmd->tmpl.ct, ATTR_L4PROTO, protocols[i].protonum);
+			return &protocols[i];
+		}
+	}
+	return NULL;
+}
+
+int set_family(int *family, int new)
+{
+	if (*family == AF_UNSPEC)
+		*family = new;
+	else if (*family != new)
+		return 0;
+	return 1;
+}
+
+int parse_address(const int opt, const char *address, struct ct_cmd *cmd, union ct_address *ad, int *family,
+		  unsigned int *options)
+{
+	int mask, maskopt;
+	const int l3protonum = parse_addr(address, ad, &mask);
+	if (l3protonum == AF_UNSPEC) {
+		return -1;
+	}
+	if (!set_family(family, l3protonum))
+		return -2;
+
+	maskopt = opt2maskopt[opt];
+	if (mask != -1 && !maskopt)
+		return -3; //CIDR notation unavailable
+	else if (mask == -2)
+		return -4; //Invalid netmask
+
+	nfct_set_addr_opt(opt, cmd->tmpl.ct, ad, l3protonum, options);
+
+	if (mask == -1 || !maskopt || cmd->tmpl.mask == NULL)
+		return 1;
+
+	switch (l3protonum) {
+	case AF_INET:
+		if (mask == 32)
+			return 1;
+		nfct_build_netmask(&ad->v4, mask, 1);
+		break;
+	case AF_INET6:
+		if (mask == 128)
+			return 1;
+		nfct_build_netmask((uint32_t *)&ad->v6, mask, 4);
+		break;
+	}
+
+	nfct_set_addr_opt(maskopt, cmd->tmpl.mask, ad, l3protonum, options);
+
+	return 1;
 }
 
 static int get_field_len(char *line)
@@ -247,7 +351,7 @@ static void parse_line(struct blob_buf *b, char *buf)
 	void *cookie  = blobmsg_open_table(b, NULL);
 	char *saveptr = NULL;
 	char *next;
-	puts(buf);
+	// puts(buf);
 
 	/* 
          * HEADER
@@ -333,11 +437,222 @@ static void parse_line(struct blob_buf *b, char *buf)
 	blobmsg_close_table(b, cookie);
 }
 
+static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
+{
+	int check_srcnat = cmd->options & CT_OPT_SRC_NAT ? 1 : 0;
+	int check_dstnat = cmd->options & CT_OPT_DST_NAT ? 1 : 0;
+	struct nf_conntrack *obj = cmd->tmpl.ct;
+	int has_srcnat = 0, has_dstnat = 0;
+	uint32_t ip;
+	uint16_t port;
+
+	if (cmd->options & CT_OPT_ANY_NAT)
+		check_srcnat = check_dstnat = 1;
+
+	if (check_srcnat) {
+		int check_address = 0, check_port = 0;
+
+		if (nfct_attr_is_set(obj, ATTR_SNAT_IPV4)) {
+			check_address = 1;
+			ip = nfct_get_attr_u32(obj, ATTR_SNAT_IPV4);
+			if (nfct_getobjopt(ct, NFCT_GOPT_IS_SNAT) &&
+			    ip == nfct_get_attr_u32(ct, ATTR_REPL_IPV4_DST))
+				has_srcnat = 1;
+		}
+		if (nfct_attr_is_set(obj, ATTR_SNAT_PORT)) {
+			int ret = 0;
+
+			check_port = 1;
+			port = nfct_get_attr_u16(obj, ATTR_SNAT_PORT);
+			if (nfct_getobjopt(ct, NFCT_GOPT_IS_SPAT) &&
+			    port == nfct_get_attr_u16(ct, ATTR_REPL_PORT_DST))
+				ret = 1;
+
+			/* the address matches but the port does not. */
+			if (check_address && has_srcnat && !ret)
+				has_srcnat = 0;
+			if (!check_address && ret)
+				has_srcnat = 1;
+		}
+		if (!check_address && !check_port &&
+		    (nfct_getobjopt(ct, NFCT_GOPT_IS_SNAT) ||
+		     nfct_getobjopt(ct, NFCT_GOPT_IS_SPAT)))
+		  	has_srcnat = 1;
+	}
+	if (check_dstnat) {
+		int check_address = 0, check_port = 0;
+
+		if (nfct_attr_is_set(obj, ATTR_DNAT_IPV4)) {
+			check_address = 1;
+			ip = nfct_get_attr_u32(obj, ATTR_DNAT_IPV4);
+			if (nfct_getobjopt(ct, NFCT_GOPT_IS_DNAT) &&
+			    ip == nfct_get_attr_u32(ct, ATTR_REPL_IPV4_SRC))
+				has_dstnat = 1;
+		}
+		if (nfct_attr_is_set(obj, ATTR_DNAT_PORT)) {
+			int ret = 0;
+
+			check_port = 1;
+			port = nfct_get_attr_u16(obj, ATTR_DNAT_PORT);
+			if (nfct_getobjopt(ct, NFCT_GOPT_IS_DPAT) &&
+			    port == nfct_get_attr_u16(ct, ATTR_REPL_PORT_SRC))
+				ret = 1;
+
+			/* the address matches but the port does not. */
+			if (check_address && has_dstnat && !ret)
+				has_dstnat = 0;
+			if (!check_address && ret)
+				has_dstnat = 1;
+		}
+		if (!check_address && !check_port &&
+		    (nfct_getobjopt(ct, NFCT_GOPT_IS_DNAT) ||
+		     nfct_getobjopt(ct, NFCT_GOPT_IS_DPAT)))
+			has_dstnat = 1;
+	}
+	if (cmd->options & CT_OPT_ANY_NAT)
+		return !(has_srcnat || has_dstnat);
+	else if ((cmd->options & CT_OPT_SRC_NAT) &&
+		 (cmd->options & CT_OPT_DST_NAT))
+		return !(has_srcnat && has_dstnat);
+	else if (cmd->options & CT_OPT_SRC_NAT)
+		return !has_srcnat;
+	else if (cmd->options & CT_OPT_DST_NAT)
+		return !has_dstnat;
+
+	return 0;
+}
+
+static int mark_cmp(const struct u32_mask *m, const struct nf_conntrack *ct)
+{
+	return nfct_attr_is_set(ct, ATTR_MARK) &&
+		(nfct_get_attr_u32(ct, ATTR_MARK) & m->mask) == m->value;
+}
+
+static int filter_mark(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
+{
+	const struct ct_tmpl *tmpl = &cmd->tmpl;
+
+	if ((cmd->options & CT_OPT_MARK) &&
+	     !mark_cmp(&tmpl->mark, ct))
+		return 1;
+	return 0;
+}
+
+
+static int
+filter_label(const struct nf_conntrack *ct, const struct ct_tmpl *tmpl)
+{
+	if (tmpl->label == NULL)
+		return 0;
+
+	const struct nfct_bitmask *ctb = nfct_get_attr(ct, ATTR_CONNLABELS);
+	if (ctb == NULL)
+		return 1;
+
+	for (unsigned int i = 0; i <= nfct_bitmask_maxbit(tmpl->label); i++) {
+		if (nfct_bitmask_test_bit(tmpl->label, i) &&
+		    !nfct_bitmask_test_bit(ctb, i))
+				return 1;
+	}
+
+	return 0;
+}
+
+static struct ct_network {
+	union ct_address netmask;
+	union ct_address network;
+} dir2network[2];
+
+static const int famdir2attr[2][2] = {
+	{ ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV4_DST },
+	{ ATTR_ORIG_IPV6_SRC, ATTR_ORIG_IPV6_DST }
+};
+
+static int
+nfct_ip6_net_cmp(const union ct_address *addr, const struct ct_network *net)
+{
+	int i;
+	for (i=0;i<4;i++)
+		if ((addr->v6[i] & net->netmask.v6[i]) != net->network.v6[i])
+			return 1;
+	return 0;
+}
+
+static int
+nfct_ip_net_cmp(int family, const union ct_address *addr,
+		const struct ct_network *net)
+{
+	switch(family) {
+	case AF_INET:
+		return (addr->v4 & net->netmask.v4) != net->network.v4;
+	case AF_INET6:
+		return nfct_ip6_net_cmp(addr, net);
+	default:
+		return 0;
+	}
+}
+
+static int
+nfct_filter_network_direction(const struct nf_conntrack *ct, enum ct_direction dir, int family)
+{
+	const union ct_address *address;
+	enum nf_conntrack_attr attr;
+	struct ct_network *net = &dir2network[dir];
+
+	if (nfct_get_attr_u8(ct, ATTR_ORIG_L3PROTO) != family)
+		return 1;
+
+	attr = famdir2attr[family == AF_INET6][dir];
+	address = nfct_get_attr(ct, attr);
+
+	return nfct_ip_net_cmp(family, address, net);
+}
+
+static int
+filter_network(const struct ct_cmd *cmd, const struct nf_conntrack *ct, int family)
+{
+	if (cmd->options & CT_OPT_MASK_SRC) {
+		if (nfct_filter_network_direction(ct, DIR_SRC, family))
+			return 1;
+	}
+
+	if (cmd->options & CT_OPT_MASK_DST) {
+		if (nfct_filter_network_direction(ct, DIR_DST, family))
+			return 1;
+	}
+	return 0;
+}
+
+#define CT_COMPARISON (CT_OPT_PROTO | CT_OPT_ORIG | CT_OPT_REPL | \
+		       CT_OPT_MARK | CT_OPT_SECMARK |  CT_OPT_STATUS | \
+		       CT_OPT_ID | CT_OPT_ZONE | CT_OPT_LABEL | \
+		       CT_OPT_ORIG_ZONE | CT_OPT_REPL_ZONE)
+
+static int
+nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct,
+	    const struct ct_tmpl *tmpl)
+{
+	struct nf_conntrack *obj = cmd->tmpl.ct;
+
+	if (filter_nat(cmd, ct) ||
+	    filter_mark(cmd, ct) ||
+	    filter_label(ct, tmpl) ||
+	    filter_network(cmd, ct, cmd->family))
+		return 1;
+
+	if (cmd->options & CT_COMPARISON &&
+	    !nfct_cmp(obj, ct, NFCT_CMP_ALL | NFCT_CMP_MASK))
+		return 1;
+
+	return 0;
+}
+
 static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 {
-	unsigned int op_type  = NFCT_O_DEFAULT;
-	unsigned int op_flags = 0;
-	// struct ct_cmd *cmd    = data;
+	unsigned int op_type	      = NFCT_O_DEFAULT;
+	unsigned int op_flags	      = 0;
+	struct cb_data *callback_data = (struct cb_data *)data;
+	struct ct_cmd *cmd	      = callback_data->cmd;
 	struct nf_conntrack *ct;
 	char buf[4096];
 	// printf("%i\n", cmd->type);
@@ -347,17 +662,52 @@ static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 
 	nfct_nlmsg_parse(nlh, ct);
 
+	if (nfct_filter(cmd, ct, &(cmd->tmpl))) {
+		nfct_destroy(ct);
+		return MNL_CB_OK;
+	}
+
 	op_flags = NFCT_OF_SHOW_LAYER3;
 	// op_flags |= NFCT_OF_TIMESTAMP;
 	op_flags |= NFCT_OF_ID;
 
 	nfct_snprintf_labels(buf, sizeof(buf), ct, NFCT_T_UNKNOWN, op_type, op_flags, NULL);
-	parse_line((struct blob_buf *)data, buf);
+	parse_line(callback_data->data, buf);
 	// printf("%s\n", buf);
 
 	nfct_destroy(ct);
 
 	return MNL_CB_OK;
+}
+
+static int dump_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, void *data)
+{
+	(void)data;
+	(void)type;
+	char buf[1024];
+	unsigned int op_type  = NFCT_O_DEFAULT;
+	unsigned int op_flags = 0;
+
+	// if (output_mask & _O_XML) {
+	// 	op_type = NFCT_O_XML;
+	// 	if (dump_xml_header_done) {
+	// 		dump_xml_header_done = 0;
+	// 		printf("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+	// 		       "<expect>\n");
+	// 	}
+	// }
+	// if (output_mask & _O_TMS) {
+	// 	if (!(output_mask & _O_XML)) {
+	// 		struct timeval tv;
+	// 		gettimeofday(&tv, NULL);
+	// 		printf("[%-8ld.%-6ld]\t", tv.tv_sec, tv.tv_usec);
+	// 	} else
+	// 		op_flags |= NFCT_OF_TIME;
+	// }
+
+	nfexp_snprintf(buf, sizeof(buf), exp, NFCT_T_UNKNOWN, op_type, op_flags);
+
+	return NFCT_CB_CONTINUE;
 }
 
 // Returns 0 on success
@@ -367,16 +717,20 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 	(void)sock;
 	(void)ct_list_dump_cb;
 	int res = 0;
+	struct cb_data callback_data;
+	callback_data.cmd  = cmd;
+	callback_data.data = buf;
+
 	switch (cmd->command) {
 	case CT_LIST:
 		switch (cmd->type) {
 		case CT_TABLE_DYING:
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_DYING,
-					    ct_list_dump_cb, cmd, NULL, buf);
+					    ct_list_dump_cb, cmd, NULL, &callback_data);
 			break;
 		case CT_TABLE_UNCONFIRMED:
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_UNCONFIRMED,
-					    ct_list_dump_cb, cmd, NULL, buf);
+					    ct_list_dump_cb, cmd, NULL, &callback_data);
 			break;
 		case CT_TABLE_CONNTRACK: {
 			struct nfct_filter_dump *filter_dump;
@@ -385,16 +739,26 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 				return -1;
 			nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, ct_list_dump_cb,
-					    cmd, filter_dump, buf);
+					    cmd, filter_dump, &callback_data);
 			nfct_filter_dump_destroy(filter_dump);
+			break;
 		}
 		default:
 			break;
 		}
 		break;
 
-	case EXP_LIST:
+	case EXP_LIST: {
+		struct nfct_handle *cth;
+		cth = nfct_open(EXPECT, 0);
+		if (!cth)
+			return -4;
+
+		nfexp_callback_register(cth, NFCT_T_ALL, dump_exp_cb, buf);
+		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
+		nfct_close(cth);
 		break;
+	}
 
 	default:
 		return -3;

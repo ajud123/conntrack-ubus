@@ -8,7 +8,13 @@
 // which were named by mashing the keyboard
 // are stored
 
-int nfct_mnl_dump(struct nfct_mnl_socket *sock, uint16_t subsys, uint16_t type, mnl_cb_t cb, struct ct_cmd *cmd,
-	      const struct nfct_filter_dump *filter_dump, void *data);
+int nfct_mnl_dump(struct nfct_mnl_socket *sock, uint16_t subsys, uint16_t type, mnl_cb_t cb,
+		  struct ct_cmd *cmd, const struct nfct_filter_dump *filter_dump, void *data);
 
+int parse_addr(const char *cp, union ct_address *address, int *mask);
+
+void nfct_set_addr_opt(const int opt, struct nf_conntrack *ct, union ct_address *ad, const int l3protonum,
+		       unsigned int *options);
+
+void nfct_build_netmask(uint32_t *dst, int b, int n);
 #endif

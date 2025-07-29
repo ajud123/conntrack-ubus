@@ -1,21 +1,23 @@
 BIN:=conntrack-ubus
-LDFLAGS:= \
+LDLIBS:= \
 	-lblobmsg_json \
 	-lubox \
 	-lubus \
 	-luci \
 	-lnetfilter_conntrack \
 	-lmnl
-CPPFLAGS:= -I$(CURDIR) -Wall -Wextra -Werror
+
+LDFLAGS:= -L./ubus_commands/
+CPPFLAGS:= -I$(CURDIR) -I$(CURDIR)/ubus_commands  -Wall -Wextra -Werror
 
 ifdef DESKTOP_BUILD
 	CPPFLAGS += -g 
 else
-	LDFLAGS += -largp 
 
 endif
 
-SRC:= $(wildcard *.c)
+# SRC:= $(wildcard *.c)
+SRC:= $(shell find ./ -name "*.c")
 OBJS:= $(SRC:.c=.o)
 
 .PHONY:= all clean
@@ -23,7 +25,7 @@ OBJS:= $(SRC:.c=.o)
 all: $(BIN)
 
 $(BIN): $(OBJS)
-	$(CC) $(CPPFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CC) $(CPPFLAGS) -o $@ $^ $(LDLIBS)
 
 clean:
 	rm -f $(BIN)

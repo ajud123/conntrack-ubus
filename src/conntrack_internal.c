@@ -2,6 +2,11 @@
 #include <libubox/list.h>
 #include <libnetfilter_conntrack/libnetfilter_conntrack.h>
 #include <time.h>
+#include "conntrack_internal.h"
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <string.h>
+#include <stdlib.h>
 
 struct nfct_mnl_socket {
 	struct mnl_socket *mnl;
@@ -11,6 +16,12 @@ struct nfct_mnl_socket {
 struct u32_mask {
 	uint32_t value;
 	uint32_t mask;
+};
+
+struct addr_parse {
+	struct in_addr addr;
+	struct in6_addr addr6;
+	unsigned int family;
 };
 
 /* These are the template objects that are used to send commands. */
@@ -107,4 +118,90 @@ int nfct_mnl_dump(struct nfct_mnl_socket *sock, uint16_t subsys, uint16_t type, 
 		data = cmd;
 
 	return __nfct_mnl_dump(sock, nlh, cb, data);
+}
+
+static int parse_inetaddr(const char *cp, struct addr_parse *parse)
+{
+	if (inet_aton(cp, &parse->addr))
+		return AF_INET;
+	else if (inet_pton(AF_INET6, cp, &parse->addr6) > 0)
+		return AF_INET6;
+	return AF_UNSPEC;
+}
+
+int parse_addr(const char *cp, union ct_address *address, int *mask)
+{
+	char buf[INET6_ADDRSTRLEN];
+	struct addr_parse parse;
+	char *slash, *end;
+	int family;
+
+	strncpy((char *)&buf, cp, INET6_ADDRSTRLEN);
+	buf[INET6_ADDRSTRLEN - 1] = '\0';
+
+	if (mask != NULL) {
+		slash = strchr(buf, '/');
+		if (slash != NULL) {
+			*mask = strtol(slash + 1, &end, 10);
+			if (*mask < 0 || end != slash + strlen(slash))
+				*mask = -2; /* invalid netmask */
+			slash[0] = '\0';
+		} else {
+			*mask = -1; /* no netmask */
+		}
+	}
+
+	family = parse_inetaddr(buf, &parse);
+	switch (family) {
+	case AF_INET:
+		address->v4 = parse.addr.s_addr;
+		if (mask != NULL && *mask > 32)
+			*mask = -2; /* invalid netmask */
+		break;
+	case AF_INET6:
+		memcpy(address->v6, &parse.addr6, sizeof(parse.addr6));
+		if (mask != NULL && *mask > 128)
+			*mask = -2; /* invalid netmask */
+		break;
+	}
+
+	return family;
+}
+
+static void nfct_set_addr_only(const int opt, struct nf_conntrack *ct, union ct_address *ad,
+			       const int l3protonum)
+{
+	switch (l3protonum) {
+	case AF_INET:
+		nfct_set_attr_u32(ct, opt2family_attr[opt][0], ad->v4);
+		break;
+	case AF_INET6:
+		nfct_set_attr(ct, opt2family_attr[opt][1], &ad->v6);
+		break;
+	}
+}
+
+void nfct_set_addr_opt(const int opt, struct nf_conntrack *ct, union ct_address *ad, const int l3protonum,
+		       unsigned int *options)
+{
+	*options |= opt2type[opt];
+	nfct_set_addr_only(opt, ct, ad, l3protonum);
+	nfct_set_attr_u8(ct, opt2attr[opt], l3protonum);
+}
+
+void nfct_build_netmask(uint32_t *dst, int b, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++) {
+		if (b >= 32) {
+			dst[i] = 0xffffffff;
+			b -= 32;
+		} else if (b > 0) {
+			dst[i] = htonl(~0u << (32 - b));
+			b      = 0;
+		} else {
+			dst[i] = 0;
+		}
+	}
 }
