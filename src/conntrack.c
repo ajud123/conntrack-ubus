@@ -15,6 +15,8 @@
 #include "protocols/udp.h"
 #include "protocols/dccp.h"
 #include "protocols/gre.h"
+#include "protocols/icmp.h"
+#include "protocols/icmpv6.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -29,8 +31,8 @@ enum ct_direction {
 static const struct proto_ent protocols[] = {
 	{ .name = "dccp", .protonum = IPPROTO_DCCP, .verify = verify_dccp },
 	{ .name = "gre", .protonum = IPPROTO_GRE, .verify = verify_gre },
-	{ .name = "icmp", .protonum = IPPROTO_ICMP },
-	{ .name = "icmpv6", .protonum = IPPROTO_ICMPV6 },
+	{ .name = "icmp", .protonum = IPPROTO_ICMP, .verify = verify_icmp },
+	{ .name = "icmpv6", .protonum = IPPROTO_ICMPV6, .verify = verify_icmpv6 },
 	{ .name = "sctp", .protonum = IPPROTO_SCTP },
 	{ .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
 	{ .name = "udp", .protonum = IPPROTO_UDP, .verify = verify_udp },
