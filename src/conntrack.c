@@ -12,6 +12,7 @@
 #include <ubusmsg.h>
 
 #include "protocols/tcp.h"
+#include "protocols/udp.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -29,7 +30,7 @@ static const struct proto_ent protocols[] = { { .name = "dccp", .protonum = IPPR
 					      { .name = "icmpv6", .protonum = IPPROTO_ICMPV6 },
 					      { .name = "sctp", .protonum = IPPROTO_SCTP },
 					      { .name = "tcp", .protonum = IPPROTO_TCP, .verify = verify_tcp },
-					      { .name = "udp", .protonum = IPPROTO_UDP },
+					      { .name = "udp", .protonum = IPPROTO_UDP, .verify = verify_udp },
 					      { .name = "udplite", .protonum = IPPROTO_UDPLITE },
 					      { .name = 0 } };
 
