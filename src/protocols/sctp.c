@@ -149,16 +149,8 @@ int verify_sctp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrac
                 .parse_option = parse_option,
                 .finalize = finalize
         };
-        char **commands_options = calloc(NUMBER_OF_CMD, sizeof(char*));
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                commands_options[i] = calloc(SCTP_OPT_MAX, sizeof(char));
-                for(int j = 0; j < SCTP_OPT_MAX; j++)
-                        commands_options[i][j] = sctp_commands_v_options[i][j];
-        }
-        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, SCTP_OPT_MAX, sctp_optflags, &commands_options, &data);
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                free(commands_options[i]);
-        }
-        free(commands_options);
+
+        int state = verify(tb, arr_idx, ct, mask, exptuple, SCTP_OPT_MAX, sctp_optflags, sctp_commands_v_options[cmd], &data);
+
         return state;
 }

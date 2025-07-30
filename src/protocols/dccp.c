@@ -154,16 +154,7 @@ int verify_dccp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrac
                 .parse_option = parse_option,
                 .finalize = finalize
         };
-        char **commands_options = calloc(NUMBER_OF_CMD, sizeof(char*));
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                commands_options[i] = calloc(DCCP_OPT_MAX, sizeof(char));
-                for(int j = 0; j < DCCP_OPT_MAX; j++)
-                        commands_options[i][j] = dccp_commands_v_options[i][j];
-        }
-        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, DCCP_OPT_MAX, dccp_optflags, &commands_options, &data);
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                free(commands_options[i]);
-        }
-        free(commands_options);
+
+        int state = verify(tb, arr_idx, ct, mask, exptuple, DCCP_OPT_MAX, dccp_optflags, dccp_commands_v_options[cmd], &data);
         return state;
 }

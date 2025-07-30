@@ -21,13 +21,12 @@ static int verify_option(const int opt_count, const char *opt_flags[], struct nf
 }
 
 // Returns 0 on success, a negative number on failure
-int verify(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, struct nf_conntrack *mask,
+int verify(struct blob_attr *tb[], int arr_idx, struct nf_conntrack *ct, struct nf_conntrack *mask,
 	   struct nf_conntrack *exptuple, const int opt_count, const char *opt_flags[],
-	   char **command_options[], struct proto_data *data)
+	   char *command_options, struct proto_data *data)
 {
 	struct blob_attr *cur;
 	int rem;
-	(void)cmd;
 
 	int current[opt_count];
 	memset(current, 0, sizeof(int) * opt_count);
@@ -49,15 +48,16 @@ int verify(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct
 	}
         
         // Ensure option rules
+        // The following code doesnt like cooperating.
         for(int i = 0; i < opt_count; i++){
-                if(*command_options[cmd][i] == 1 && current[i] == 0){
+                if(command_options[i] == 1 && current[i] == 0){
                         char *err = calloc(256, sizeof(char));
                         snprintf(err, 256, "Missing argument: %s", opt_flags[i]);
                         set_errmsg(err);
                         free(err);
                         return -1;
                 }
-                else if (*command_options[cmd][i] == 0 && current[i] != 0){
+                else if (command_options[i] == 0 && current[i] != 0){
                         char *err = calloc(256, sizeof(char));
                         snprintf(err, 256, "Invalid argument: %s", opt_flags[i]);
                         set_errmsg(err);

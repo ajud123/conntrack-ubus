@@ -68,16 +68,7 @@ int verify_icmp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrac
                 .parse_option = parse_option,
                 .finalize = finalize
         };
-        char **commands_options = calloc(NUMBER_OF_CMD, sizeof(char*));
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                commands_options[i] = calloc(ICMP_NUMBER_OF_OPT, sizeof(char));
-                for(int j = 0; j < ICMP_NUMBER_OF_OPT; j++)
-                        commands_options[i][j] = icmp_commands_v_options[i][j];
-        }
-        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, ICMP_NUMBER_OF_OPT, icmp_optflags, &commands_options, &data);
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                free(commands_options[i]);
-        }
-        free(commands_options);
+
+        int state = verify(tb, arr_idx, ct, mask, exptuple, ICMP_NUMBER_OF_OPT, icmp_optflags, icmp_commands_v_options[cmd], &data);
         return state;
 }

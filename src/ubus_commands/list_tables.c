@@ -2,11 +2,7 @@
 #include "../conntrack.h"
 #include "ubus_cmd_common.h"
 #include "../errors.h"
-/*
- * This should perform a query for the user provided table, or the `conntrack` table if unspecified
- * it should *not* perform any filtering or take in any extra options, because it performs
- * additional filtering, which can be simply done with the data we already receive. Much more simpler
- */
+
 int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struct ubus_request_data *req,
 			const char *method, struct blob_attr *msg)
 {
@@ -80,7 +76,6 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	int retval = decode_tb(tb, &options, &family, &protonum, cmd, &b, ctx, req, sock, ct_cmd, &ad);
 	if (retval != 0)
 		return retval;
-
 	rc = check_opts(cmd, options);
 	if (rc < 0) {
 		blobmsg_add_u32(&b, "errcode", 14);

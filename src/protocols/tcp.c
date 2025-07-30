@@ -136,16 +136,8 @@ int verify_tcp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack
                 .parse_option = parse_option,
                 .finalize = finalize
         };
-        char **commands_options = calloc(NUMBER_OF_CMD, sizeof(char*));
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                commands_options[i] = calloc(TCP_NUMBER_OF_OPT, sizeof(char));
-                for(int j = 0; j < TCP_NUMBER_OF_OPT; j++)
-                        commands_options[i][j] = tcp_commands_v_options[i][j];
-        }
-        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, TCP_NUMBER_OF_OPT, tcp_optflags, &commands_options, &data);
-        for(int i = 0; i < NUMBER_OF_CMD; i++){
-                free(commands_options[i]);
-        }
-        free(commands_options);
+
+        int state = verify(tb, arr_idx, ct, mask, exptuple, TCP_NUMBER_OF_OPT, tcp_optflags, tcp_commands_v_options[cmd], &data);
+
         return state;
 }
