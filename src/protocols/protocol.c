@@ -3,8 +3,8 @@
 #include <libubus.h>
 #include <string.h>
 
-char *verify_option(const int opt_count, const char *opt_flags[], struct nf_conntrack *ct,
-		  struct nf_conntrack *mask, struct nf_conntrack *exptuple, char *field, char *value, struct proto_data *data)
+static char *verify_option(const int opt_count, const char *opt_flags[], struct nf_conntrack *ct,
+		  struct nf_conntrack *mask, struct nf_conntrack *exptuple, char *field, char *value, struct proto_data *data, int *opts)
 {
 	char *argstate = NULL;
 	for (int i = 0; i < opt_count; i++) {
@@ -13,6 +13,7 @@ char *verify_option(const int opt_count, const char *opt_flags[], struct nf_conn
 			if (argstate != NULL) {
 				break;
 			}
+                        opts[i] = 1;
 		}
 	}
 	return argstate;
@@ -37,7 +38,7 @@ char *verify(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *
 			if (pos != NULL) {
 				char *name = malloc((pos - str) * sizeof(char));
 				strncpy(name, str, (pos - str));
-                                state = verify_option(opt_count, opt_flags, ct, mask, exptuple, name, pos+1, data);
+                                state = verify_option(opt_count, opt_flags, ct, mask, exptuple, name, pos+1, data, current);
                                 free(name);
                                 if(state != NULL)
                                         return state;

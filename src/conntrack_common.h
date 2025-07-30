@@ -3,6 +3,7 @@
 #include <libnetfilter_conntrack/libnetfilter_conntrack.h>
 #include <libnetfilter_conntrack/libnetfilter_conntrack_tcp.h>
 #include <libubox/list.h>
+#include "ubus_commands/filter_policy.h"
 
 struct nfct_mnl_socket;
 struct ct_cmd;
@@ -64,14 +65,14 @@ struct ct_cmd {
 };
 
 static const int opt2maskopt[] = {
-	[1]   = 12, //source ip
-	[2]   = 13, // dest ip
-	['g'] = 0,  ['j'] = 0, ['n'] = 0,
+	[SRC] = MASK_SRC, //source ip
+	[DST] = MASK_DEST, // dest ip
+	['g'] = 0,	   ['j'] = 0, ['n'] = 0,
 	[3]   = 0, // reply source
 	[4]   = 0, // reply dest
-	['{'] = 0,  ['}'] = 0,
-	['['] = 12, // tuple src
-	[']'] = 13 // tuple dest
+	['{'] = 0,	   ['}'] = 0,
+	['['] = MASK_SRC, // tuple src
+	[']'] = MASK_DEST // tuple dest
 };
 
 // Table types
@@ -214,40 +215,78 @@ enum ct_options {
 };
 
 static const int opt2type[] = {
-	[1] = CT_OPT_ORIG_SRC,	  [2] = CT_OPT_ORIG_DST,    [3] = CT_OPT_REPL_SRC,
-	[4] = CT_OPT_REPL_DST,	  [12] = CT_OPT_MASK_SRC,   [13] = CT_OPT_MASK_DST,
-	['['] = CT_OPT_EXP_SRC,	  [']'] = CT_OPT_EXP_DST,   ['n'] = CT_OPT_SRC_NAT,
-	['g'] = CT_OPT_DST_NAT,	  ['m'] = CT_OPT_MARK,	    ['c'] = CT_OPT_SECMARK,
-	['i'] = CT_OPT_ID,	  ['j'] = CT_OPT_ANY_NAT,   ['w'] = CT_OPT_ZONE,
-	['l'] = CT_OPT_LABEL,	  ['<'] = CT_OPT_ADD_LABEL, ['>'] = CT_OPT_DEL_LABEL,
-	['('] = CT_OPT_ORIG_ZONE, [')'] = CT_OPT_REPL_ZONE, ['M'] = CT_OPT_LABELMAP,
+	[SRC]	    = CT_OPT_ORIG_SRC,
+	[DST]	    = CT_OPT_ORIG_DST,
+	[RSRC]	    = CT_OPT_REPL_SRC,
+	[RDST]	    = CT_OPT_REPL_DST,
+	[MASK_SRC]  = CT_OPT_MASK_SRC,
+	[MASK_DEST] = CT_OPT_MASK_DST,
+	['[']	    = CT_OPT_EXP_SRC,
+	[']']	    = CT_OPT_EXP_DST,
+	['n']	    = CT_OPT_SRC_NAT,
+	['g']	    = CT_OPT_DST_NAT,
+	['m']	    = CT_OPT_MARK,
+	['c']	    = CT_OPT_SECMARK,
+	['i']	    = CT_OPT_ID,
+	['j']	    = CT_OPT_ANY_NAT,
+	[ZONE]	    = CT_OPT_ZONE,
+	['l']	    = CT_OPT_LABEL,
+	['<']	    = CT_OPT_ADD_LABEL,
+	['>']	    = CT_OPT_DEL_LABEL,
+	[ORIGZONE]  = CT_OPT_ORIG_ZONE,
+	[REPLYZONE] = CT_OPT_REPL_ZONE,
+	['M']	    = CT_OPT_LABELMAP,
 };
 
 static const int opt2attr[] = {
-	[1] = ATTR_ORIG_L3PROTO,   [2] = ATTR_ORIG_L3PROTO,  ['g'] = ATTR_ORIG_L3PROTO,
-	['n'] = ATTR_ORIG_L3PROTO, [3] = ATTR_REPL_L3PROTO,  [4] = ATTR_REPL_L3PROTO,
-	[12] = ATTR_ORIG_L3PROTO,  [13] = ATTR_ORIG_L3PROTO, ['['] = ATTR_ORIG_L3PROTO,
-	[']'] = ATTR_ORIG_L3PROTO, ['m'] = ATTR_MARK,	     ['c'] = ATTR_SECMARK,
-	['i'] = ATTR_ID,	   ['w'] = ATTR_ZONE,	     ['l'] = ATTR_CONNLABELS,
-	['<'] = ATTR_CONNLABELS,   ['>'] = ATTR_CONNLABELS,  ['('] = ATTR_ORIG_ZONE,
-	[')'] = ATTR_REPL_ZONE,
+	[SRC]	    = ATTR_ORIG_L3PROTO,
+	[DST]	    = ATTR_ORIG_L3PROTO,
+	['g']	    = ATTR_ORIG_L3PROTO,
+	['n']	    = ATTR_ORIG_L3PROTO,
+	[RSRC]	    = ATTR_REPL_L3PROTO,
+	[RDST]	    = ATTR_REPL_L3PROTO,
+	[MASK_SRC]  = ATTR_ORIG_L3PROTO,
+	[MASK_DEST] = ATTR_ORIG_L3PROTO,
+	['[']	    = ATTR_ORIG_L3PROTO,
+	[']']	    = ATTR_ORIG_L3PROTO,
+	['m']	    = ATTR_MARK,
+	['c']	    = ATTR_SECMARK,
+	['i']	    = ATTR_ID,
+	[ZONE]	    = ATTR_ZONE,
+	['l']	    = ATTR_CONNLABELS,
+	['<']	    = ATTR_CONNLABELS,
+	['>']	    = ATTR_CONNLABELS,
+	[ORIGZONE]  = ATTR_ORIG_ZONE,
+	[REPLYZONE] = ATTR_REPL_ZONE,
 };
 
 static const int opt2family_attr[][2] = {
-	['s'] = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
-	['d'] = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
-	['g'] = { ATTR_DNAT_IPV4, ATTR_DNAT_IPV6 },
-	['n'] = { ATTR_SNAT_IPV4, ATTR_SNAT_IPV6 },
-	['r'] = { ATTR_REPL_IPV4_SRC, ATTR_REPL_IPV6_SRC },
-	['q'] = { ATTR_REPL_IPV4_DST, ATTR_REPL_IPV6_DST },
-	['{'] = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
-	['}'] = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
-	['['] = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
-	[']'] = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
+	[SRC]	    = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
+	[DST]	    = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
+	['g']	    = { ATTR_DNAT_IPV4, ATTR_DNAT_IPV6 },
+	['n']	    = { ATTR_SNAT_IPV4, ATTR_SNAT_IPV6 },
+	[RSRC]	    = { ATTR_REPL_IPV4_SRC, ATTR_REPL_IPV6_SRC },
+	[RDST]	    = { ATTR_REPL_IPV4_DST, ATTR_REPL_IPV6_DST },
+	[MASK_SRC]  = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
+	[MASK_DEST] = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
+	['[']	    = { ATTR_ORIG_IPV4_SRC, ATTR_ORIG_IPV6_SRC },
+	[']']	    = { ATTR_ORIG_IPV4_DST, ATTR_ORIG_IPV6_DST },
 };
 
 #define NUMBER_OF_CMD _CT_BIT_MAX
 #define NUMBER_OF_OPT 30
+
+static const char commands_v_options[NUMBER_OF_CMD][NUMBER_OF_OPT] = {
+	                 /* s d r q p t u z e [ ] { } a m i f n g o c b j w l < > ( ) M */
+	[CT_LIST_BIT]	 = {2,2,2,2,2,0,2,2,0,0,0,2,2,0,2,0,2,2,2,2,2,0,2,2,2,0,0,2,2,2},
+	[CT_DELETE_BIT]	 = {2,2,2,2,2,2,2,0,0,0,0,2,2,0,2,2,2,2,2,2,0,0,0,2,2,0,0,2,2,2},
+	[CT_FLUSH_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	[EXP_LIST_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,2,0,0,0,0,0,0,0,0,0,0},
+	[EXP_DELETE_BIT] = {1,1,2,2,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	[EXP_FLUSH_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	[CT_COUNT_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+	[EXP_COUNT_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+};
 
 static char *errors[] __attribute__((used)) = {
 	[0]  = "Success.",
@@ -264,6 +303,7 @@ static char *errors[] __attribute__((used)) = {
 	[11] = "Invalid netmask.",
 	[12] = "Incorrect protocol args.",
 	[13] = "Failed to execute command.",
+	[14] = "Invalid argument.",
 };
 
 #endif

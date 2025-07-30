@@ -159,8 +159,89 @@ int set_family(int *family, int new)
 	return 1;
 }
 
-int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask, union ct_address *ad, int *family,
-		  unsigned int *options)
+static struct parse_parameter {
+	const char *parameter[8];
+	size_t size;
+	unsigned int value[8];
+} parse_params = { { "ASSURED", "SEEN_REPLY", "UNSET", "FIXED_TIMEOUT", "EXPECTED", "OFFLOAD", "HW_OFFLOAD" },
+		   7,
+		   { IPS_ASSURED, IPS_SEEN_REPLY, 0, IPS_FIXED_TIMEOUT, IPS_EXPECTED, IPS_OFFLOAD,
+		     IPS_HW_OFFLOAD } };
+
+static int do_parse_parameter(const char *str, size_t str_length, unsigned int *value)
+{
+	size_t i;
+	int ret = 0;
+
+	for (i = 0; i < parse_params.size; i++)
+		if (strncasecmp(str, parse_params.parameter[i], str_length) == 0) {
+			*value |= parse_params.value[i];
+			ret = 1;
+			break;
+		}
+
+	return ret;
+}
+
+char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *mask)
+{
+	static const char unreplied[] = "UNREPLIED";
+	unsigned int *value;
+	const char *comma;
+	bool negated;
+
+	while ((comma = strchr(arg, ',')) != NULL) {
+		if (comma == arg) {
+			char *err = calloc(256, sizeof(char));
+			snprintf(err, 256, "Bad parameter '%s'", arg);
+			return err;
+		}
+
+		negated = *arg == '!';
+		if (negated)
+			arg++;
+		if (comma == arg) {
+			char *err = calloc(256, sizeof(char));
+			snprintf(err, 256, "Bad parameter '%s'", arg);
+			return err;
+		}
+
+		value = negated ? mask : status;
+
+		if (!negated && strncmp(arg, unreplied, strlen(unreplied)) == 0) {
+			*mask |= IPS_SEEN_REPLY;
+			arg = comma + 1;
+			continue;
+		}
+
+		if (!do_parse_parameter(arg, comma - arg, value)) {
+			char *err = calloc(256, sizeof(char));
+			snprintf(err, 256, "Bad parameter '%s'", arg);
+			return err;
+		}
+		arg = comma + 1;
+	}
+
+	negated = *arg == '!';
+	if (negated)
+		arg++;
+	value = negated ? mask : status;
+
+	if (!negated && strncmp(arg, unreplied, strlen(unreplied)) == 0) {
+		*mask |= IPS_SEEN_REPLY;
+		return NULL;
+	}
+
+	if (strlen(arg) == 0 || !do_parse_parameter(arg, strlen(arg), value)) {
+		char *err = calloc(256, sizeof(char));
+		snprintf(err, 256, "Bad parameter '%s'", arg);
+		return err;
+	}
+	return NULL;
+}
+
+int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask,
+		  union ct_address *ad, int *family, unsigned int *options)
 {
 	int mask, maskopt;
 	const int l3protonum = parse_addr(address, ad, &mask);
@@ -655,9 +736,7 @@ static int dump_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, v
 	return NFCT_CB_CONTINUE;
 }
 
-static void
-nfct_network_attr_prepare(const int family, enum ct_direction dir,
-			  const struct ct_tmpl *tmpl)
+static void nfct_network_attr_prepare(const int family, enum ct_direction dir, const struct ct_tmpl *tmpl)
 {
 	const union ct_address *address, *netmask;
 	enum nf_conntrack_attr attr;
@@ -669,12 +748,12 @@ nfct_network_attr_prepare(const int family, enum ct_direction dir,
 	address = nfct_get_attr(tmpl->ct, attr);
 	netmask = nfct_get_attr(tmpl->mask, attr);
 
-	switch(family) {
+	switch (family) {
 	case AF_INET:
 		net->network.v4 = address->v4 & netmask->v4;
 		break;
 	case AF_INET6:
-		for (i=0;i<4;i++)
+		for (i = 0; i < 4; i++)
 			net->network.v6[i] = address->v6[i] & netmask->v6[i];
 		break;
 	}
@@ -688,25 +767,25 @@ nfct_network_attr_prepare(const int family, enum ct_direction dir,
 static char *nfct_filter_init(const struct ct_cmd *cmd)
 {
 	const struct ct_tmpl *tmpl = &cmd->tmpl;
-	int family = cmd->family;
+	int family		   = cmd->family;
 
 	if (cmd->options & CT_OPT_MASK_SRC) {
-                if(family == AF_UNSPEC)
-                        return "Unspecified family.";
+		if (family == AF_UNSPEC)
+			return "Unspecified family.";
 		// assert(family != AF_UNSPEC);
 		if (!(cmd->options & CT_OPT_ORIG_SRC))
-                        return "Can't use mask-src without src";
+			return "Can't use mask-src without src";
 		nfct_network_attr_prepare(family, DIR_SRC, tmpl);
 	}
 
 	if (cmd->options & CT_OPT_MASK_DST) {
-                if(family == AF_UNSPEC)
-                        return "Unspecified family.";
+		if (family == AF_UNSPEC)
+			return "Unspecified family.";
 		if (!(cmd->options & CT_OPT_ORIG_DST))
-                        return "Can't use mask-dst without dst";
+			return "Can't use mask-dst without dst";
 		nfct_network_attr_prepare(family, DIR_DST, tmpl);
 	}
-        return NULL;
+	return NULL;
 }
 
 // Returns NULL on success
@@ -722,34 +801,51 @@ char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct b
 
 	switch (cmd->command) {
 	case CT_LIST:
-		switch (cmd->type) {
-		case CT_TABLE_DYING:
+		if (cmd->type == CT_TABLE_DYING) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_DYING,
 					    ct_list_dump_cb, cmd, NULL, &callback_data);
 			break;
-		case CT_TABLE_UNCONFIRMED:
+		} else if (cmd->type == CT_TABLE_UNCONFIRMED) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_UNCONFIRMED,
 					    ct_list_dump_cb, cmd, NULL, &callback_data);
 			break;
-		case CT_TABLE_CONNTRACK: {
-			struct nfct_filter_dump *filter_dump;
-                        char *msg = nfct_filter_init(cmd);
-                        if(msg){
-                                return msg;
-                        }
+		}
+		struct nfct_filter_dump *filter_dump;
+		if (cmd->options & CT_COMPARISON && cmd->options & CT_OPT_ZERO)
+			return "Can't use 'zero' with filtering parameters";
+		char *msg = nfct_filter_init(cmd);
+		if (msg) {
+			return msg;
+		}
 
-			filter_dump = nfct_filter_dump_create();
-			if (filter_dump == NULL)
-				return "Failed to create NFCT filter dump";
-			nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
+		filter_dump = nfct_filter_dump_create();
+
+		if (filter_dump == NULL)
+			return "Failed to create NFCT filter dump";
+
+		if (cmd->tmpl.filter_mark_kernel_set) {
+			printf("Are we filtering?\n");
+			nfct_filter_dump_set_attr(filter_dump, NFCT_FILTER_DUMP_MARK,
+						  &cmd->tmpl.filter_mark_kernel);
+		}
+
+		nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
+
+		if (cmd->tmpl.filter_status_kernel_set) {
+			printf("Are we filtering?\n");
+			nfct_filter_dump_set_attr(filter_dump, NFCT_FILTER_DUMP_STATUS,
+						  &cmd->tmpl.filter_status_kernel);
+		}
+
+		if (cmd->options & CT_OPT_ZERO) {
+			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_CTRZERO,
+					    ct_list_dump_cb, cmd, filter_dump, &callback_data);
+		} else {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, ct_list_dump_cb,
 					    cmd, filter_dump, &callback_data);
-			nfct_filter_dump_destroy(filter_dump);
-			break;
 		}
-		default:
-			break;
-		}
+
+		nfct_filter_dump_destroy(filter_dump);
 		break;
 
 	case EXP_LIST: {
