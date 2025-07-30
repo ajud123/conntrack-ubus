@@ -708,13 +708,14 @@ static int nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct, const struct
 
 static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 {
-	unsigned int op_type	      = NFCT_O_DEFAULT;
-	unsigned int op_flags	      = 0;
-	struct cb_data *callback_data = (struct cb_data *)data;
-	struct ct_cmd *cmd	      = callback_data->cmd;
+	void **casted		 = (void **)data;
+	unsigned int op_type	 = NFCT_O_DEFAULT;
+	unsigned int op_flags	 = 0;
+	struct ct_cmd *cmd	 = casted[0];
+	struct blob_buf *blobbuf = casted[1];
 	struct nf_conntrack *ct;
 	char buf[4096];
-	// printf("%i\n", cmd->type);
+
 	ct = nfct_new();
 	if (ct == NULL)
 		return MNL_CB_OK;
@@ -731,8 +732,7 @@ static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 	op_flags |= NFCT_OF_ID;
 
 	nfct_snprintf_labels(buf, sizeof(buf), ct, NFCT_T_UNKNOWN, op_type, op_flags, NULL);
-	parse_line(callback_data->data, buf);
-	// printf("%s\n", buf);
+	parse_line(blobbuf, buf);
 
 	nfct_destroy(ct);
 
@@ -767,6 +767,55 @@ static int dump_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, v
 	nfexp_snprintf(buf, sizeof(buf), exp, NFCT_T_UNKNOWN, op_type, op_flags);
 
 	return NFCT_CB_CONTINUE;
+}
+
+static int mnl_nfct_delete_cb(const struct nlmsghdr *nlh, void *data)
+{
+	void **casted			      = (void **)data;
+	unsigned int op_type		      = NFCT_O_DEFAULT;
+	unsigned int op_flags		      = 0;
+	struct ct_cmd *cmd		      = casted[0];
+	struct blob_buf *blobbuf	      = casted[1];
+	struct nfct_mnl_socket *modifier_sock = casted[2];
+	struct ct_tmpl *cur_tmpl	      = &cmd->tmpl;
+	struct nf_conntrack *ct;
+	char buf[1024];
+	int res;
+
+	ct = nfct_new();
+	if (ct == NULL)
+		return MNL_CB_OK;
+	nfct_nlmsg_parse(nlh, ct);
+
+	if (nfct_filter(cmd, ct, cur_tmpl)) {
+		nfct_destroy(ct);
+		return MNL_CB_OK;
+	}
+
+	res = nfct_mnl_request(modifier_sock, NFNL_SUBSYS_CTNETLINK, nfct_get_attr_u8(ct, ATTR_ORIG_L3PROTO),
+			       IPCTNL_MSG_CT_DELETE, NLM_F_ACK, NULL, ct, NULL);
+	if (res < 0) {
+		/* the entry has vanished in middle of the delete */
+		if (errno == ENOENT) {
+			nfct_destroy(ct);
+			return MNL_CB_OK;
+		}
+		char *msg = calloc(256, sizeof(char));
+		snprintf(msg, 256, "Operation failed: %i", errno);
+		set_errmsg(msg);
+		blobmsg_add_string(blobbuf, NULL, msg);
+		free(msg);
+		return MNL_CB_STOP;
+	}
+
+	op_flags = NFCT_OF_SHOW_LAYER3;
+	op_flags |= NFCT_OF_ID;
+
+	nfct_snprintf(buf, sizeof(buf), ct, NFCT_T_UNKNOWN, op_type, op_flags);
+	blobmsg_add_string(blobbuf, NULL, buf);
+
+	nfct_destroy(ct);
+	return MNL_CB_OK;
 }
 
 static void nfct_network_attr_prepare(const int family, enum ct_direction dir, const struct ct_tmpl *tmpl)
@@ -824,40 +873,48 @@ static int nfct_filter_init(const struct ct_cmd *cmd)
 	return 0;
 }
 
+int bit2cmd(int command)
+{
+	int i;
+
+	for (i = 0; i < NUMBER_OF_CMD; i++)
+		if (command & (1 << i))
+			break;
+
+	return i;
+}
+
 // Returns 0 on success
 // Returns a negative number if the error code is stored in errmsg
 // Otherwise, returns an error code
-int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
+int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
 {
-	(void)cmd;
-	(void)sock;
-	(void)ct_list_dump_cb;
 	int res = 0;
-	struct cb_data callback_data;
-	callback_data.cmd  = cmd;
-	callback_data.data = buf;
-
+	// struct cb_data callback_data;
+	// callback_data.cmd  = cmd;
+	// callback_data.data = buf;
 	switch (cmd->command) {
-	case CT_LIST:
+	case CT_LIST: {
+		void *callback_data[] = { cmd, buf };
 		if (cmd->type == CT_TABLE_DYING) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_DYING,
-					    ct_list_dump_cb, cmd, NULL, &callback_data);
+					    ct_list_dump_cb, cmd, NULL, callback_data);
 			break;
 		} else if (cmd->type == CT_TABLE_UNCONFIRMED) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_UNCONFIRMED,
-					    ct_list_dump_cb, cmd, NULL, &callback_data);
+					    ct_list_dump_cb, cmd, NULL, callback_data);
 			break;
 		}
-		struct nfct_filter_dump *filter_dump;
+
 		if (cmd->options & CT_COMPARISON && cmd->options & CT_OPT_ZERO)
 			return 15;
 
 		int err = nfct_filter_init(cmd);
 		if (err) {
-			return -1;
+			return err;
 		}
 
-		filter_dump = nfct_filter_dump_create();
+		struct nfct_filter_dump *filter_dump = nfct_filter_dump_create();
 
 		if (filter_dump == NULL)
 			return 16;
@@ -876,14 +933,15 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 
 		if (cmd->options & CT_OPT_ZERO) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_CTRZERO,
-					    ct_list_dump_cb, cmd, filter_dump, &callback_data);
+					    ct_list_dump_cb, cmd, filter_dump, callback_data);
 		} else {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, ct_list_dump_cb,
-					    cmd, filter_dump, &callback_data);
+					    cmd, filter_dump, callback_data);
 		}
 
 		nfct_filter_dump_destroy(filter_dump);
 		break;
+	}
 
 	case EXP_LIST: {
 		struct nfct_handle *cth;
@@ -894,6 +952,33 @@ int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blo
 		nfexp_callback_register(cth, NFCT_T_ALL, dump_exp_cb, buf);
 		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
 		nfct_close(cth);
+		break;
+	}
+	case CT_DELETE: {
+		struct nfct_mnl_socket *modifier_sock = init_sock(0);
+		void *callback_data[]		      = { cmd, buf, modifier_sock };
+		if (modifier_sock == NULL) {
+			return 1;
+		}
+
+		int err = nfct_filter_init(cmd);
+		if (err) {
+			return err;
+		}
+
+		struct nfct_filter_dump *filter_dump = nfct_filter_dump_create();
+
+		if (filter_dump == NULL)
+			return 16;
+
+		if (cmd->tmpl.filter_mark_kernel_set) {
+			nfct_filter_dump_set_attr(filter_dump, NFCT_FILTER_DUMP_MARK,
+						  &cmd->tmpl.filter_mark_kernel);
+		}
+		nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
+		res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, mnl_nfct_delete_cb, cmd,
+				    filter_dump, callback_data);
+		nfct_filter_dump_destroy(filter_dump);
 		break;
 	}
 

@@ -65,14 +65,17 @@ struct ct_cmd {
 };
 
 static const int opt2maskopt[] = {
-	[SRC] = MASK_SRC, //source ip
-	[DST] = MASK_DEST, // dest ip
-	['g'] = 0,	   ['j'] = 0, ['n'] = 0,
-	[3]   = 0, // reply source
-	[4]   = 0, // reply dest
-	['{'] = 0,	   ['}'] = 0,
-	['['] = MASK_SRC, // tuple src
-	[']'] = MASK_DEST // tuple dest
+	[SRC]       = MASK_SRC, //source ip
+	[DST]       = MASK_DEST, // dest ip
+	['g']       = 0,	   
+        ['j']       = 0, 
+        ['n']       = 0,
+	[RSRC]      = 0,
+	[RDST]      = 0,
+	[MASK_SRC]  = 0,	   
+        [MASK_DEST] = 0,
+	['[']       = MASK_SRC, // tuple src
+	[']']       = MASK_DEST // tuple dest
 };
 
 // Table types
@@ -112,6 +115,13 @@ enum ct_command {
 	EXP_COUNT     = (1 << EXP_COUNT_BIT),
 
 	_CT_BIT_MAX = 20,
+};
+
+// List not included, as it has separate parsing
+static const int cmd2type[][2] = {
+	['d']	= { CT_DELETE,	EXP_DELETE },
+	['f']	= { CT_FLUSH,	EXP_FLUSH },
+	['c']	= { CT_COUNT,	EXP_COUNT },
 };
 
 // All possible options

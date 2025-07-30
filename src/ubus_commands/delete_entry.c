@@ -1,6 +1,7 @@
 #include "list_tables.h"
 #include "../conntrack.h"
 #include "ubus_cmd_common.h"
+#include "../conntrack_common.h"
 #include "../errors.h"
 
 int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, struct ubus_request_data *req,
@@ -48,33 +49,27 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		char *tablestr = blobmsg_get_string(tb[TABLE]);
 		type	       = get_table_type(tablestr);
 	}
-        if(type == CT_TABLE_DYING || CT_TABLE_UNCONFIRMED){
-
+        if(type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED){
+		blobmsg_add_u32(&b, "errcode", 23);
+		blobmsg_add_string(&b, "message", get_err(23));
+		ubus_send_reply(ctx, req, b.head);
+		blob_buf_free(&b);
+		free_ct_objs(sock, ct_cmd);
+                return UBUS_STATUS_INVALID_ARGUMENT;
         }
 
-	unsigned int command = 0;
-	int cmd;
+        
+        unsigned int command = 0;
+        command |= cmd2type[(int)method[0]][type];
+	int cmd = bit2cmd(command);
+
+        printf("%i\n", command);
+        fflush(stdout);
+
 	int protonum = 0, family = AF_UNSPEC;
 	unsigned int options = 0;
 	union ct_address ad;
         int rc;
-
-	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED || type == CT_TABLE_CONNTRACK) {
-		command |= CT_LIST;
-		cmd = CT_LIST_BIT;
-	} else if (type == CT_TABLE_EXPECT) {
-		command |= EXP_LIST;
-		cmd = EXP_LIST_BIT;
-		if (family == AF_UNSPEC)
-			family = AF_INET;
-	} else {
-		blobmsg_add_u32(&b, "errcode", 3);
-		blobmsg_add_string(&b, "message", get_err(3));
-		ubus_send_reply(ctx, req, b.head);
-		blob_buf_free(&b);
-		free_ct_objs(sock, ct_cmd);
-		return UBUS_STATUS_INVALID_ARGUMENT;
-	}
 
 	int retval = decode_tb(tb, &options, &family, &protonum, cmd, &b, ctx, req, sock, ct_cmd, &ad);
 	if (retval != 0)
@@ -93,7 +88,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 
 	// execute the command
 	void *cookie   = blobmsg_open_array(&b, "entries");
-	rc = do_list_command(ct_cmd, sock, &b);
+	rc = do_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
 	if (rc != 0) {
 		blob_buf_free(&b);

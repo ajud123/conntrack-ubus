@@ -14,6 +14,8 @@ int get_table_type(char *table);
 int get_family(char *family);
 int set_family(int *family, int new);
 
+int bit2cmd(int command);
+
 void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned int cmd,
 			   unsigned int options, int family, unsigned int type, int protonum,
 			   unsigned int event_mask, size_t socketbuffersize);
@@ -28,5 +30,5 @@ const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto);
 int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask,
 		  union ct_address *ad, int *family, unsigned int *options);
 
-int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
+int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
 #endif

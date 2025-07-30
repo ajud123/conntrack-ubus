@@ -90,7 +90,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 
 	// execute the command
 	void *cookie = blobmsg_open_array(&b, "entries");
-	rc	     = do_list_command(ct_cmd, sock, &b);
+	rc	     = do_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
 	if (rc != 0) {
 		blob_buf_free(&b);

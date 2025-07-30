@@ -162,3 +162,39 @@ void nfct_build_netmask(uint32_t *dst, int b, int n)
 		}
 	}
 }
+
+static int nfct_mnl_talk(struct nfct_mnl_socket *sock,
+			 const struct nlmsghdr *nlh, mnl_cb_t cb,
+			 const struct ct_cmd *cmd)
+{
+	char buf[MNL_SOCKET_BUFFER_SIZE];
+	int ret;
+
+	ret = mnl_socket_sendto(sock->mnl, nlh, nlh->nlmsg_len);
+	if (ret < 0)
+		return ret;
+
+	ret = mnl_socket_recvfrom(sock->mnl, buf, sizeof(buf));
+	if (ret < 0)
+		return ret;
+
+	return mnl_cb_run(buf, ret, nlh->nlmsg_seq, sock->portid, cb, (void *)cmd);
+}
+
+int nfct_mnl_request(struct nfct_mnl_socket *sock, uint16_t subsys, int family, uint16_t type, uint16_t flags,
+		     mnl_cb_t cb, const struct nf_conntrack *ct, const struct ct_cmd *cmd)
+{
+	char buf[MNL_SOCKET_BUFFER_SIZE];
+	struct nlmsghdr *nlh;
+	int err;
+
+	nlh = nfct_mnl_nlmsghdr_put(buf, subsys, type, flags, family);
+
+	if (ct) {
+		err = nfct_nlmsg_build(nlh, ct);
+		if (err < 0)
+			return err;
+	}
+
+	return nfct_mnl_talk(sock, nlh, cb, cmd);
+}
