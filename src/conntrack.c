@@ -981,7 +981,30 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		nfct_filter_dump_destroy(filter_dump);
 		break;
 	}
+	case EXP_DELETE: {
+		nfexp_set_attr(cmd->tmpl.exp, ATTR_EXP_EXPECTED, cmd->tmpl.ct);
 
+		struct nfct_handle *cth = nfct_open(EXPECT, 0);
+		if (!cth)
+			return 17;
+
+		res = nfexp_query(cth, NFCT_Q_DESTROY, cmd->tmpl.exp);
+		nfct_close(cth);
+		break;
+	}
+	case CT_FLUSH: {
+		res = nfct_mnl_request(sock, NFNL_SUBSYS_CTNETLINK, cmd->family, IPCTNL_MSG_CT_DELETE,
+				       NLM_F_ACK, NULL, NULL, NULL);
+		break;
+	}
+	case EXP_FLUSH: {
+		struct nfct_handle *cth = nfct_open(EXPECT, 0);
+		if (!cth)
+			return 17;
+		res = nfexp_query(cth, NFCT_Q_FLUSH, &cmd->family);
+		nfct_close(cth);
+                break;
+	}
 	default:
 		return 18;
 	}

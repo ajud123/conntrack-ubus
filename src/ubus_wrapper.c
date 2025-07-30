@@ -10,6 +10,7 @@
 #include "ubus_cmd_common.h"
 #include "ubus_commands/list_tables.h"
 #include "ubus_commands/delete_entry.h"
+#include "ubus_commands/flush.h"
 
 /*
  * This structure is used to define the methods of our ubus object
@@ -18,6 +19,7 @@
 static const struct ubus_method conntrack_methods[] = {
 	UBUS_METHOD("list_table", list_tables_command, filter_policy),
 	UBUS_METHOD("delete_entry", delete_entry_command, filter_policy),
+	UBUS_METHOD("flush_table", flush_command, flush_policy),
 	// UBUS_METHOD("modify_table", modify_table_entry_command, modify_table_policy)
 };
 

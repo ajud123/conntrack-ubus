@@ -1,11 +1,11 @@
-#include "list_tables.h"
+#include "delete_entry.h"
 #include "../conntrack.h"
 #include "ubus_cmd_common.h"
 #include "../conntrack_common.h"
 #include "../errors.h"
 
 int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, struct ubus_request_data *req,
-			const char *method, struct blob_attr *msg)
+			 const char *method, struct blob_attr *msg)
 {
 	(void)obj;
 	(void)method;
@@ -49,27 +49,23 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		char *tablestr = blobmsg_get_string(tb[TABLE]);
 		type	       = get_table_type(tablestr);
 	}
-        if(type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED){
+	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED) {
 		blobmsg_add_u32(&b, "errcode", 23);
 		blobmsg_add_string(&b, "message", get_err(23));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_ct_objs(sock, ct_cmd);
-                return UBUS_STATUS_INVALID_ARGUMENT;
-        }
+		return UBUS_STATUS_INVALID_ARGUMENT;
+	}
 
-        
-        unsigned int command = 0;
-        command |= cmd2type[(int)method[0]][type];
+	unsigned int command = 0;
+	command |= cmd2type[(int)method[0]][type];
 	int cmd = bit2cmd(command);
-
-        printf("%i\n", command);
-        fflush(stdout);
 
 	int protonum = 0, family = AF_UNSPEC;
 	unsigned int options = 0;
 	union ct_address ad;
-        int rc;
+	int rc;
 
 	int retval = decode_tb(tb, &options, &family, &protonum, cmd, &b, ctx, req, sock, ct_cmd, &ad);
 	if (retval != 0)
@@ -81,31 +77,34 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_ct_objs(sock, ct_cmd);
-                return UBUS_STATUS_INVALID_ARGUMENT;
+		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
 	apply_ct_cmd_settings(ct_cmd, command, cmd, options, family, type, protonum, 0, 0);
 
 	// execute the command
-	void *cookie   = blobmsg_open_array(&b, "entries");
-	rc = do_command(ct_cmd, sock, &b);
+	void *cookie = blobmsg_open_array(&b, "entries");
+	rc	     = do_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
 	if (rc != 0) {
 		blob_buf_free(&b);
 		blob_buf_init(&b, 0);
-                if(rc > 0){
-                        blobmsg_add_u32(&b, "errcode", rc);
-                        blobmsg_add_string(&b, "message", get_err(rc));
-                } else {
-                        blobmsg_add_u32(&b, "errcode", 13);
-                        blobmsg_add_string(&b, "message", get_errmsg());
-                }
+		if (rc > 0) {
+			blobmsg_add_u32(&b, "errcode", rc);
+			blobmsg_add_string(&b, "message", get_err(rc));
+		} else {
+			blobmsg_add_u32(&b, "errcode", 13);
+			blobmsg_add_string(&b, "message", get_errmsg());
+		}
+	} else {
+		blobmsg_add_u32(&b, "errcode", 0);
+		blobmsg_add_string(&b, "message", get_err(0));
 	}
 
 	ubus_send_reply(ctx, req, b.head);
 	blob_buf_free(&b);
 
 	// close socket
-        free_ct_objs(sock, ct_cmd);
+	free_ct_objs(sock, ct_cmd);
 	return 0;
 }

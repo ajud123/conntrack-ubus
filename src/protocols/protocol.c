@@ -52,7 +52,7 @@ int verify(struct blob_attr *tb[], int arr_idx, struct nf_conntrack *ct, struct 
         for(int i = 0; i < opt_count; i++){
                 if(command_options[i] == 1 && current[i] == 0){
                         char *err = calloc(256, sizeof(char));
-                        snprintf(err, 256, "Missing argument: %s", opt_flags[i]);
+                        snprintf(err, 256, "Missing protocol argument: %s", opt_flags[i]);
                         set_errmsg(err);
                         free(err);
                         return -1;

@@ -102,6 +102,9 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 			blobmsg_add_u32(&b, "errcode", 13);
 			blobmsg_add_string(&b, "message", get_errmsg());
 		}
+	} else {
+		blobmsg_add_u32(&b, "errcode", 0);
+		blobmsg_add_string(&b, "message", get_err(0));
 	}
 
 	ubus_send_reply(ctx, req, b.head);
