@@ -18,10 +18,10 @@ void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned
 			   unsigned int options, int family, unsigned int type, int protonum,
 			   unsigned int event_mask, size_t socketbuffersize);
 
-char *verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[], int command,
+int verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[], int command,
 			 int arr_idx);
 
-char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *mask);
+int parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *mask);
                          
 const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto);
 
@@ -43,5 +43,5 @@ int parse_address(const int opt, const char *address, struct nf_conntrack *ct, s
 		  unsigned int *options);
 
 // commands
-char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
+int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf);
 #endif

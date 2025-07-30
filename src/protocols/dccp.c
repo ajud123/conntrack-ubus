@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../conntrack_common.h"
 #include "protocol.h"
+#include "../errors.h"
 
 #define DCCP_OPT_MAX	10
 
@@ -65,7 +66,7 @@ static const char *dccp_states[DCCP_CONNTRACK_MAX] = {
 	[DCCP_CONNTRACK_INVALID]	= "INVALID",
 };
 
-static char *parse_option(int c, char *optarg,
+static int parse_option(int c, char *optarg,
 			 struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,
 			 struct nf_conntrack *mask)
@@ -111,8 +112,10 @@ static char *parse_option(int c, char *optarg,
 				break;
 			}
 		}
-		if (i == DCCP_CONNTRACK_MAX)
-                        return "Unknown DCCP state.";
+		if (i == DCCP_CONNTRACK_MAX){
+                        set_errmsg("Unknown DCCP state.");
+                        return -1;
+                }
 		break;
 	case 7:
 		port = htons(atoi(optarg));
@@ -132,18 +135,19 @@ static char *parse_option(int c, char *optarg,
 			nfct_set_attr_u8(ct, ATTR_DCCP_ROLE,
 					 DCCP_CONNTRACK_ROLE_SERVER);
 		} else {
-                        return "Unknown DCCP role.";
-		}
+                        set_errmsg("Unknown DCCP role.");
+                        return -1;
+                }
 		break;
 	}
-        return NULL;
+        return 0;
 }
 
 static void finalize(struct nf_conntrack *ct) {
         (void) ct;
 }
 
-char *verify_dccp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
+int verify_dccp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
         struct nf_conntrack *mask, struct nf_conntrack *exptuple)
 {
         struct proto_data data = {
@@ -156,7 +160,7 @@ char *verify_dccp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntr
                 for(int j = 0; j < DCCP_OPT_MAX; j++)
                         commands_options[i][j] = dccp_commands_v_options[i][j];
         }
-        char *state = verify(tb, cmd, arr_idx, ct, mask, exptuple, DCCP_OPT_MAX, dccp_optflags, &commands_options, &data);
+        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, DCCP_OPT_MAX, dccp_optflags, &commands_options, &data);
         for(int i = 0; i < NUMBER_OF_CMD; i++){
                 free(commands_options[i]);
         }

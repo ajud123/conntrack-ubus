@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+
 /*
  * Turns the process into a daemon
  * Returns -1 on failure

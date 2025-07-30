@@ -23,7 +23,7 @@ static char udplite_commands_v_options[NUMBER_OF_CMD][UDP_NUMBER_OF_OPT] =
 	[EXP_FLUSH_BIT]		= {0,0,0,0,0,0,0,0},
 };
 
-static char *parse_option(int c, char *optarg,
+static int parse_option(int c, char *optarg,
 			 struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,
 			 struct nf_conntrack *mask)
@@ -71,14 +71,14 @@ static char *parse_option(int c, char *optarg,
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_UDPLITE);
 		break;
 	}
-	return NULL;
+	return 0;
 }
 
 static void finalize(struct nf_conntrack *ct) {
         (void) ct;
 }
 
-char *verify_udplite(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
+int verify_udplite(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
         struct nf_conntrack *mask, struct nf_conntrack *exptuple)
 {
         struct proto_data data = {
@@ -91,7 +91,7 @@ char *verify_udplite(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_con
                 for(int j = 0; j < UDP_NUMBER_OF_OPT; j++)
                         commands_options[i][j] = udplite_commands_v_options[i][j];
         }
-        char *state = verify(tb, cmd, arr_idx, ct, mask, exptuple, UDP_NUMBER_OF_OPT, udp_optflags, &commands_options, &data);
+        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, UDP_NUMBER_OF_OPT, udp_optflags, &commands_options, &data);
         for(int i = 0; i < NUMBER_OF_CMD; i++){
                 free(commands_options[i]);
         }

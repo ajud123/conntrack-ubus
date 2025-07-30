@@ -30,7 +30,7 @@ static char gre_commands_v_options[NUMBER_OF_CMD][GRE_OPT_MAX] =
 };
 
 
-static char *parse_option(int c, char *optarg,
+static int parse_option(int c, char *optarg,
 			 struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,
 			 struct nf_conntrack *mask)
@@ -78,14 +78,14 @@ static char *parse_option(int c, char *optarg,
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_GRE);
 		break;
 	}
-	return NULL;
+	return 0;
 }
 
 static void finalize(struct nf_conntrack *ct) {
         (void) ct;
 }
 
-char *verify_gre(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
+int verify_gre(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
         struct nf_conntrack *mask, struct nf_conntrack *exptuple)
 {
         struct proto_data data = {
@@ -98,7 +98,7 @@ char *verify_gre(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntra
                 for(int j = 0; j < GRE_OPT_MAX; j++)
                         commands_options[i][j] = gre_commands_v_options[i][j];
         }
-        char *state = verify(tb, cmd, arr_idx, ct, mask, exptuple, GRE_OPT_MAX, gre_optflags, &commands_options, &data);
+        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, GRE_OPT_MAX, gre_optflags, &commands_options, &data);
         for(int i = 0; i < NUMBER_OF_CMD; i++){
                 free(commands_options[i]);
         }

@@ -1,6 +1,7 @@
 #include "ubus_cmd_common.h"
 #include "../conntrack.h"
 #include <libnetfilter_conntrack/libnetfilter_conntrack.h>
+#include "../errors.h"
 
 int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context *ctx,
 		struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct nf_conntrack *ct,
@@ -12,7 +13,7 @@ int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context 
 	if (status != 1) {
 		int err = (status * -1) + 7;
 		blobmsg_add_u32(b, "errcode", err);
-		blobmsg_add_string(b, "message", errors[err]);
+		blobmsg_add_string(b, "message", get_err(err));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
 		free_sock(sock);
@@ -34,7 +35,7 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 
 	if (*family < 0) {
 		blobmsg_add_u32(b, "errcode", 4);
-		blobmsg_add_string(b, "message", errors[4]);
+		blobmsg_add_string(b, "message", get_err(4));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
 		free_sock(sock);
@@ -46,10 +47,10 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 		char *protostr		    = blobmsg_get_string(tb[PROTO]);
 		const struct proto_ent *ent = set_protocol(ct_cmd, protostr);
 		if (ent) {
-			char *args = verify_protocol_args(ct_cmd, ent, tb, cmd, ARGS);
-			if (args) {
+			int rc = verify_protocol_args(ct_cmd, ent, tb, cmd, ARGS);
+			if (rc) {
 				blobmsg_add_u32(b, "errcode", 12);
-				blobmsg_add_string(b, "message", args);
+				blobmsg_add_string(b, "message", get_errmsg());
 				ubus_send_reply(ctx, req, b->head);
 				blob_buf_free(b);
 				free_sock(sock);
@@ -64,7 +65,7 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 	if (*protonum < 0) {
 		*protonum = 0;
 		blobmsg_add_u32(b, "errcode", 5);
-		blobmsg_add_string(b, "message", errors[5]);
+		blobmsg_add_string(b, "message", get_err(5));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
 		free_sock(sock);
@@ -105,14 +106,14 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 			uint32_t zone = blobmsg_get_u32(tb[i]);
 			if (zone > UINT16_MAX) {
 				blobmsg_add_u32(b, "errcode", 14);
-				char *errmsg = calloc(256, sizeof(char));
-				snprintf(errmsg, 256, "%s Zone outside of accepted range: 0-65535",
-					 errors[14]);
-				blobmsg_add_string(b, "message", errmsg);
+				char *err = calloc(256, sizeof(char));
+				snprintf(err, 256, "%s Zone outside of accepted range: 0-65535",
+					 get_err(14));
+				blobmsg_add_string(b, "message", err);
 				ubus_send_reply(ctx, req, b->head);
 				blob_buf_free(b);
 				free_sock(sock);
-				free(errmsg);
+				free(err);
 				return UBUS_STATUS_INVALID_ARGUMENT;
 			}
 			*options |= opt2type[i];
@@ -123,14 +124,13 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 		unsigned int status = 0;
 		char *arg	    = blobmsg_get_string(tb[STATUS]);
 		*options |= CT_OPT_STATUS;
-		char *errmsg = parse_parameter_mask(arg, &status, &ct_cmd->tmpl.filter_status_kernel.mask);
-		if (errmsg != NULL) {
+		int rc = parse_parameter_mask(arg, &status, &ct_cmd->tmpl.filter_status_kernel.mask);
+		if (rc < 0) {
 			blobmsg_add_u32(b, "errcode", 14);
-			blobmsg_add_string(b, "message", errmsg);
+			blobmsg_add_string(b, "message", get_errmsg());
 			ubus_send_reply(ctx, req, b->head);
 			blob_buf_free(b);
 			free_sock(sock);
-			free(errmsg);
 			return UBUS_STATUS_INVALID_ARGUMENT;
 		}
 		nfct_set_attr_u32(ct_cmd->tmpl.ct, ATTR_STATUS, status);
@@ -144,26 +144,26 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 	return 0;
 }
 
-char *check_opts(int cmd, int opts)
+int check_opts(int cmd, int opts)
 {
 	for (int i = 0; i < NUMBER_OF_OPT; i++) {
 		if (!(opts & (1 << i))) {
 			if (commands_v_options[cmd][i] == 1) {
-				char *errmsg = calloc(256, sizeof(char));
-				strcpy(errmsg, "Missing argument: ");
+				char *err = calloc(256, sizeof(char));
 				int idx = optidx2param[i];
-				strcat(errmsg, filter_policy[idx].name);
-				return errmsg;
+                                snprintf(err, 256, "Missing argument: %s", filter_policy[idx].name);
+                                set_errmsg(err);
+				return -1;
 			}
 		} else {
 			if (commands_v_options[cmd][i] == 0) {
-				char *errmsg = calloc(256, sizeof(char));
-				strcpy(errmsg, "Illegal argument: ");
+				char *err = calloc(256, sizeof(char));
 				int idx = optidx2param[i];
-				strcat(errmsg, filter_policy[idx].name);
-				return errmsg;
+                                snprintf(err, 256, "Illegal argument: %s", filter_policy[idx].name);
+                                set_errmsg(err);
+				return -1;
 			}
 		}
 	}
-	return NULL;
+	return 0;
 }

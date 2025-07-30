@@ -51,6 +51,6 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 		struct ubus_context *ctx, struct ubus_request_data *req, struct nfct_mnl_socket *sock,
 		struct ct_cmd *ct_cmd, union ct_address *ad);
 
-char *check_opts(int cmd, int opts);
+int check_opts(int cmd, int opts);
 
 #endif

@@ -12,7 +12,7 @@ struct blob_attr;
 struct proto_ent {
 	const char *name;
 	const int protonum;
-	char *(*verify)(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct,
+	int (*verify)(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct,
 			struct nf_conntrack *mask, struct nf_conntrack *exptuple);
 };
 
@@ -286,24 +286,6 @@ static const char commands_v_options[NUMBER_OF_CMD][NUMBER_OF_OPT] = {
 	[EXP_FLUSH_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
 	[CT_COUNT_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
 	[EXP_COUNT_BIT]	 = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
-};
-
-static char *errors[] __attribute__((used)) = {
-	[0]  = "Success.",
-	[1]  = "Could not init nfct socket.",
-	[2]  = "Out of memory.",
-	[3]  = "Invalid table name.",
-	[4]  = "Unsupported layer 3 protocol.",
-	[5]  = "Unsupported layer 4 protocol.",
-	[6]  = "Can only update entries in the 'conntrack' table.",
-	[7]  = "Invalid modification mode.",
-	[8]  = "Can't determine address family.",
-	[9]  = "Address family mismatch.",
-	[10] = "CIDR notation not allowed.",
-	[11] = "Invalid netmask.",
-	[12] = "Incorrect protocol args.",
-	[13] = "Failed to execute command.",
-	[14] = "Invalid argument.",
 };
 
 #endif

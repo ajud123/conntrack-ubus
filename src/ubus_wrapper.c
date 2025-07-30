@@ -9,45 +9,6 @@
 
 #include "ubus_cmd_common.h"
 #include "ubus_commands/list_tables.h"
-// #include "ubus_commands/delete_table.h"
-
-/*
- * Policy for settings
- */
-// enum {
-// 	SRC,
-// 	DST,
-// 	RSRC,
-// 	RDST,
-// 	PROTO,
-// 	FAMILY,
-// 	TIMEOUT,
-// 	STATUS,
-// 	ZONE,
-// 	ORIGZONE,
-// 	REPLYZONE,
-// 	MASK_SRC,
-// 	MASK_DEST,
-//      ARGS,
-// 	__MAX__SETTINGS
-// };
-
-// static const struct blobmsg_policy filter_policy[] = {
-// 	[SRC]	     = { .name = "src", .type = BLOBMSG_TYPE_STRING },
-// 	[DST]	     = { .name = "dst", .type = BLOBMSG_TYPE_STRING },
-// 	[RSRC]	     = { .name = "reply_src", .type = BLOBMSG_TYPE_STRING },
-// 	[RDST]	     = { .name = "reply_dst", .type = BLOBMSG_TYPE_STRING },
-// 	[PROTO]	     = { .name = "protocol", .type = BLOBMSG_TYPE_STRING },
-// 	[FAMILY]     = { .name = "family", .type = BLOBMSG_TYPE_STRING },
-// 	[TIMEOUT]    = { .name = "timeout", .type = BLOBMSG_TYPE_INT32 },
-// 	[STATUS]     = { .name = "status", .type = BLOBMSG_TYPE_STRING },
-// 	[ZONE]	     = { .name = "zone", .type = BLOBMSG_TYPE_STRING },
-// 	[ORIGZONE]   = { .name = "orig_zone", .type = BLOBMSG_TYPE_STRING },
-// 	[REPLYZONE]  = { .name = "reply_zone", .type = BLOBMSG_TYPE_STRING },
-// 	[MASK_SRC]   = { .name = "mask_src", .type = BLOBMSG_TYPE_STRING },
-// 	[MASK_DEST]  = { .name = "mask_dst", .type = BLOBMSG_TYPE_STRING },
-// 	[ARGS]  = { .name = "args", .type = BLOBMSG_TYPE_ARRAY },
-// };
 
 /*
  * This structure is used to define the methods of our ubus object

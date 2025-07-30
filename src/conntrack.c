@@ -20,6 +20,8 @@
 #include "protocols/icmpv6.h"
 #include "protocols/sctp.h"
 
+#include "errors.h"
+
 struct cb_data {
 	struct ct_cmd *cmd;
 	struct blob_buf *data;
@@ -133,12 +135,13 @@ void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned
 	ct_cmd->socketbuffersize = socketbuffersize;
 }
 
-char *verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[],
+int verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[],
 			   int command, int arr_idx)
 {
 	return ent->verify(tb, command, arr_idx, cmd->tmpl.ct, cmd->tmpl.mask, cmd->tmpl.exptuple);
 }
 
+// Returns the corresponding protocol entry if found, otherwise NULL
 const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto)
 {
 	for (int i = 0; protocols[i].name != 0; i++) {
@@ -183,7 +186,7 @@ static int do_parse_parameter(const char *str, size_t str_length, unsigned int *
 	return ret;
 }
 
-char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *mask)
+int parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *mask)
 {
 	static const char unreplied[] = "UNREPLIED";
 	unsigned int *value;
@@ -194,7 +197,9 @@ char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *
 		if (comma == arg) {
 			char *err = calloc(256, sizeof(char));
 			snprintf(err, 256, "Bad parameter '%s'", arg);
-			return err;
+			set_errmsg(err);
+			free(err);
+			return -1;
 		}
 
 		negated = *arg == '!';
@@ -203,7 +208,9 @@ char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *
 		if (comma == arg) {
 			char *err = calloc(256, sizeof(char));
 			snprintf(err, 256, "Bad parameter '%s'", arg);
-			return err;
+			set_errmsg(err);
+			free(err);
+			return -1;
 		}
 
 		value = negated ? mask : status;
@@ -217,7 +224,9 @@ char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *
 		if (!do_parse_parameter(arg, comma - arg, value)) {
 			char *err = calloc(256, sizeof(char));
 			snprintf(err, 256, "Bad parameter '%s'", arg);
-			return err;
+			set_errmsg(err);
+			free(err);
+			return -1;
 		}
 		arg = comma + 1;
 	}
@@ -229,15 +238,17 @@ char *parse_parameter_mask(const char *arg, unsigned int *status, unsigned int *
 
 	if (!negated && strncmp(arg, unreplied, strlen(unreplied)) == 0) {
 		*mask |= IPS_SEEN_REPLY;
-		return NULL;
+		return 0;
 	}
 
 	if (strlen(arg) == 0 || !do_parse_parameter(arg, strlen(arg), value)) {
 		char *err = calloc(256, sizeof(char));
 		snprintf(err, 256, "Bad parameter '%s'", arg);
-		return err;
+		set_errmsg(err);
+		free(err);
+		return -1;
 	}
-	return NULL;
+	return 0;
 }
 
 int parse_address(const int opt, const char *address, struct nf_conntrack *ct, struct nf_conntrack *ctmask,
@@ -764,32 +775,37 @@ static void nfct_network_attr_prepare(const int family, enum ct_direction dir, c
 	nfct_attr_unset(tmpl->ct, attr);
 }
 
-static char *nfct_filter_init(const struct ct_cmd *cmd)
+// Returns 0 on success
+// Returns an error code on failure
+static int nfct_filter_init(const struct ct_cmd *cmd)
 {
 	const struct ct_tmpl *tmpl = &cmd->tmpl;
 	int family		   = cmd->family;
 
 	if (cmd->options & CT_OPT_MASK_SRC) {
-		if (family == AF_UNSPEC)
-			return "Unspecified family.";
+		if (family == AF_UNSPEC) {
+			return 20;
+		}
 		// assert(family != AF_UNSPEC);
 		if (!(cmd->options & CT_OPT_ORIG_SRC))
-			return "Can't use mask-src without src";
+			return 21;
 		nfct_network_attr_prepare(family, DIR_SRC, tmpl);
 	}
 
 	if (cmd->options & CT_OPT_MASK_DST) {
 		if (family == AF_UNSPEC)
-			return "Unspecified family.";
+			return 20;
 		if (!(cmd->options & CT_OPT_ORIG_DST))
-			return "Can't use mask-dst without dst";
+			return 22;
 		nfct_network_attr_prepare(family, DIR_DST, tmpl);
 	}
-	return NULL;
+	return 0;
 }
 
-// Returns NULL on success
-char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
+// Returns 0 on success
+// Returns a negative number if the error code is stored in errmsg
+// Otherwise, returns an error code
+int do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf *buf)
 {
 	(void)cmd;
 	(void)sock;
@@ -812,19 +828,19 @@ char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct b
 		}
 		struct nfct_filter_dump *filter_dump;
 		if (cmd->options & CT_COMPARISON && cmd->options & CT_OPT_ZERO)
-			return "Can't use 'zero' with filtering parameters";
-		char *msg = nfct_filter_init(cmd);
-		if (msg) {
-			return msg;
+			return 15;
+
+		int err = nfct_filter_init(cmd);
+		if (err) {
+			return -1;
 		}
 
 		filter_dump = nfct_filter_dump_create();
 
 		if (filter_dump == NULL)
-			return "Failed to create NFCT filter dump";
+			return 16;
 
 		if (cmd->tmpl.filter_mark_kernel_set) {
-			printf("Are we filtering?\n");
 			nfct_filter_dump_set_attr(filter_dump, NFCT_FILTER_DUMP_MARK,
 						  &cmd->tmpl.filter_mark_kernel);
 		}
@@ -832,7 +848,6 @@ char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct b
 		nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
 
 		if (cmd->tmpl.filter_status_kernel_set) {
-			printf("Are we filtering?\n");
 			nfct_filter_dump_set_attr(filter_dump, NFCT_FILTER_DUMP_STATUS,
 						  &cmd->tmpl.filter_status_kernel);
 		}
@@ -852,7 +867,7 @@ char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct b
 		struct nfct_handle *cth;
 		cth = nfct_open(EXPECT, 0);
 		if (!cth)
-			return "Failed to open a conntrack handler.";
+			return 17;
 
 		nfexp_callback_register(cth, NFCT_T_ALL, dump_exp_cb, buf);
 		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
@@ -861,9 +876,9 @@ char *do_list_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct b
 	}
 
 	default:
-		return "Command not found";
+		return 18;
 	}
 	if (res < 0)
-		return "Something went wrong";
+		return 19;
 	return 0;
 }

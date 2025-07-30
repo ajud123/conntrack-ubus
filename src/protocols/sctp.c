@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../conntrack_common.h"
 #include "protocol.h"
+#include "../errors.h"
 
 #define SCTP_OPT_MAX	11
 
@@ -63,7 +64,7 @@ enum dccp_roles {
 	__DCCP_CONNTRACK_ROLE_MAX
 };
 
-static char *parse_option(int c, char *optarg,
+static int parse_option(int c, char *optarg,
 			 struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,
 			 struct nf_conntrack *mask)
@@ -110,8 +111,10 @@ static char *parse_option(int c, char *optarg,
 				break;
 			}
 		}
-		if (i == SCTP_CONNTRACK_MAX)
-                        return "Unknown SCTP state.";
+		if (i == SCTP_CONNTRACK_MAX) {
+                        set_errmsg("Unknown SCTP state.");
+                        return -1;
+                }
 		break;
 	case 8:
 		port = htons(atoi(optarg));
@@ -132,14 +135,14 @@ static char *parse_option(int c, char *optarg,
 		nfct_set_attr_u32(ct, ATTR_SCTP_VTAG_REPL, vtag); 
 		break;
 	}
-	return NULL;
+	return 0;
 }
 
 static void finalize(struct nf_conntrack *ct) {
         (void) ct;
 }
 
-char *verify_sctp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
+int verify_sctp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
         struct nf_conntrack *mask, struct nf_conntrack *exptuple)
 {
         struct proto_data data = {
@@ -152,7 +155,7 @@ char *verify_sctp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntr
                 for(int j = 0; j < SCTP_OPT_MAX; j++)
                         commands_options[i][j] = sctp_commands_v_options[i][j];
         }
-        char *state = verify(tb, cmd, arr_idx, ct, mask, exptuple, SCTP_OPT_MAX, sctp_optflags, &commands_options, &data);
+        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, SCTP_OPT_MAX, sctp_optflags, &commands_options, &data);
         for(int i = 0; i < NUMBER_OF_CMD; i++){
                 free(commands_options[i]);
         }

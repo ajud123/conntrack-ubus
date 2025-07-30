@@ -1,7 +1,7 @@
 #include "list_tables.h"
 #include "../conntrack.h"
 #include "ubus_cmd_common.h"
-
+#include "../errors.h"
 /*
  * This should perform a query for the user provided table, or the `conntrack` table if unspecified
  * it should *not* perform any filtering or take in any extra options, because it performs
@@ -22,7 +22,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	struct nfct_mnl_socket *sock = init_sock(0);
 	if (sock == NULL) {
 		blobmsg_add_u32(&b, "errcode", 1);
-		blobmsg_add_string(&b, "message", errors[1]);
+		blobmsg_add_string(&b, "message", get_err(1));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		return UBUS_STATUS_UNKNOWN_ERROR;
@@ -31,7 +31,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	struct ct_cmd *ct_cmd = init_ct_cmd();
 	if (ct_cmd == NULL) {
 		blobmsg_add_u32(&b, "errcode", 2);
-		blobmsg_add_string(&b, "message", errors[2]);
+		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_sock(sock);
@@ -39,7 +39,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	}
 	if (alloc_tmpl_objects(ct_cmd) == 0) {
 		blobmsg_add_u32(&b, "errcode", 2);
-		blobmsg_add_string(&b, "message", errors[2]);
+		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_sock(sock);
@@ -58,6 +58,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	int protonum = 0, family = AF_UNSPEC;
 	unsigned int options = 0;
 	union ct_address ad;
+        int rc;
 
 	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED || type == CT_TABLE_CONNTRACK) {
 		command |= CT_LIST;
@@ -69,7 +70,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 			family = AF_INET;
 	} else {
 		blobmsg_add_u32(&b, "errcode", 3);
-		blobmsg_add_string(&b, "message", errors[3]);
+		blobmsg_add_string(&b, "message", get_err(3));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_sock(sock);
@@ -80,10 +81,10 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	if (retval != 0)
 		return retval;
 
-	char *errmsg = check_opts(cmd, options);
-	if (errmsg != NULL) {
+	rc = check_opts(cmd, options);
+	if (rc < 0) {
 		blobmsg_add_u32(&b, "errcode", 14);
-		blobmsg_add_string(&b, "message", errmsg);
+		blobmsg_add_string(&b, "message", get_errmsg());
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_sock(sock);
@@ -94,14 +95,18 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 
 	// execute the command
 	void *cookie   = blobmsg_open_array(&b, "entries");
-	char *errormsg = do_list_command(ct_cmd, sock, &b);
+	rc = do_list_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
-	if (errormsg != NULL) {
+	if (rc != 0) {
 		blob_buf_free(&b);
 		blob_buf_init(&b, 0);
-		blobmsg_add_u32(&b, "errcode", 13);
-		blobmsg_add_string(&b, "message", errormsg);
-                free(errormsg);
+                if(rc > 0){
+                        blobmsg_add_u32(&b, "errcode", rc);
+                        blobmsg_add_string(&b, "message", get_err(rc));
+                } else {
+                        blobmsg_add_u32(&b, "errcode", 13);
+                        blobmsg_add_string(&b, "message", get_errmsg());
+                }
 	}
 
 	ubus_send_reply(ctx, req, b.head);

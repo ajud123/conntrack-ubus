@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../conntrack_common.h"
 #include "protocol.h"
+#include "../errors.h"
 
 #define TCP_NUMBER_OF_OPT	9
 
@@ -44,7 +45,7 @@ static const char *tcp_states[TCP_CONNTRACK_MAX] = {
 	[TCP_CONNTRACK_SYN_SENT2]	= "SYN_SENT2"
 };
 
-static char *parse_option(int c, char *optarg, struct nf_conntrack *ct,
+static int parse_option(int c, char *optarg, struct nf_conntrack *ct,
 			 struct nf_conntrack *exptuple,
 			 struct nf_conntrack *mask){
         uint16_t port;
@@ -55,32 +56,32 @@ static char *parse_option(int c, char *optarg, struct nf_conntrack *ct,
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(ct, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(ct, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 1:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(ct, ATTR_ORIG_PORT_DST, port);
 		nfct_set_attr_u8(ct, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 2:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(ct, ATTR_REPL_PORT_SRC, port);
 		nfct_set_attr_u8(ct, ATTR_REPL_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 3:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(ct, ATTR_REPL_PORT_DST, port);
 		nfct_set_attr_u8(ct, ATTR_REPL_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 4:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(mask, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(mask, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 5:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(mask, ATTR_ORIG_PORT_DST, port);
 		nfct_set_attr_u8(mask, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 6:
 		for (i=0; i<TCP_CONNTRACK_MAX; i++) {
 			if (strcmp(optarg, tcp_states[i]) == 0) {
@@ -92,21 +93,23 @@ static char *parse_option(int c, char *optarg, struct nf_conntrack *ct,
 		if (strcmp(optarg, "LISTEN") == 0) {
 			nfct_set_attr_u8(ct, ATTR_TCP_STATE,
 					 TCP_CONNTRACK_LISTEN);
-		} else if (i == TCP_CONNTRACK_MAX)
-			return "Failed to find a matching state.";
-		return NULL;
+		} else if (i == TCP_CONNTRACK_MAX){
+                        set_errmsg("Failed to find a matching state.");
+                        return -1;
+                }
+		break;
 	case 7:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(exptuple, ATTR_ORIG_PORT_SRC, port);
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	case 8:
 		port = htons(atoi(optarg));
 		nfct_set_attr_u16(exptuple, ATTR_ORIG_PORT_DST, port); 
 		nfct_set_attr_u8(exptuple, ATTR_ORIG_L4PROTO, IPPROTO_TCP);
-		return NULL;
+		break;
 	}
-	return "Could not parse TCP option.";
+        return 0;
 }
 
 static void finalize(struct nf_conntrack *ct) {
@@ -126,7 +129,7 @@ static void finalize(struct nf_conntrack *ct) {
 	nfct_set_attr_u8(ct, ATTR_TCP_MASK_REPL, tcp_flags);
 }
 
-char *verify_tcp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
+int verify_tcp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntrack *ct, 
         struct nf_conntrack *mask, struct nf_conntrack *exptuple)
 {
         struct proto_data data = {
@@ -139,7 +142,7 @@ char *verify_tcp(struct blob_attr *tb[], int cmd, int arr_idx, struct nf_conntra
                 for(int j = 0; j < TCP_NUMBER_OF_OPT; j++)
                         commands_options[i][j] = tcp_commands_v_options[i][j];
         }
-        char *state = verify(tb, cmd, arr_idx, ct, mask, exptuple, TCP_NUMBER_OF_OPT, tcp_optflags, &commands_options, &data);
+        int state = verify(tb, cmd, arr_idx, ct, mask, exptuple, TCP_NUMBER_OF_OPT, tcp_optflags, &commands_options, &data);
         for(int i = 0; i < NUMBER_OF_CMD; i++){
                 free(commands_options[i]);
         }
