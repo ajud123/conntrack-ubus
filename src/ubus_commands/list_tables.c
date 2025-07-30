@@ -30,7 +30,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_UNKNOWN_ERROR;
 	}
 	if (alloc_tmpl_objects(ct_cmd) == 0) {
@@ -38,7 +38,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_UNKNOWN_ERROR;
 	}
 
@@ -54,7 +54,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 	int protonum = 0, family = AF_UNSPEC;
 	unsigned int options = 0;
 	union ct_address ad;
-        int rc;
+	int rc;
 
 	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED || type == CT_TABLE_CONNTRACK) {
 		command |= CT_LIST;
@@ -69,7 +69,7 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		blobmsg_add_string(&b, "message", get_err(3));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
@@ -82,32 +82,32 @@ int list_tables_command(struct ubus_context *ctx, struct ubus_object *obj, struc
 		blobmsg_add_string(&b, "message", get_errmsg());
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
-                return UBUS_STATUS_INVALID_ARGUMENT;
+		free_ct_objs(sock, ct_cmd);
+		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
 	apply_ct_cmd_settings(ct_cmd, command, cmd, options, family, type, protonum, 0, 0);
 
 	// execute the command
-	void *cookie   = blobmsg_open_array(&b, "entries");
-	rc = do_list_command(ct_cmd, sock, &b);
+	void *cookie = blobmsg_open_array(&b, "entries");
+	rc	     = do_list_command(ct_cmd, sock, &b);
 	blobmsg_close_array(&b, cookie);
 	if (rc != 0) {
 		blob_buf_free(&b);
 		blob_buf_init(&b, 0);
-                if(rc > 0){
-                        blobmsg_add_u32(&b, "errcode", rc);
-                        blobmsg_add_string(&b, "message", get_err(rc));
-                } else {
-                        blobmsg_add_u32(&b, "errcode", 13);
-                        blobmsg_add_string(&b, "message", get_errmsg());
-                }
+		if (rc > 0) {
+			blobmsg_add_u32(&b, "errcode", rc);
+			blobmsg_add_string(&b, "message", get_err(rc));
+		} else {
+			blobmsg_add_u32(&b, "errcode", 13);
+			blobmsg_add_string(&b, "message", get_errmsg());
+		}
 	}
 
 	ubus_send_reply(ctx, req, b.head);
 	blob_buf_free(&b);
 
 	// close socket
-	free_sock(sock);
+	free_ct_objs(sock, ct_cmd);
 	return 0;
 }

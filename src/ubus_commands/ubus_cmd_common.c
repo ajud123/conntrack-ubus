@@ -4,7 +4,7 @@
 #include "../errors.h"
 
 int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context *ctx,
-		struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct nf_conntrack *ct,
+		struct ubus_request_data *req, struct nf_conntrack *ct,
 		struct nf_conntrack *mask, union ct_address *ad, int *family, unsigned int *options,
 		int tb_idx, char opt)
 {
@@ -16,7 +16,6 @@ int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context 
 		blobmsg_add_string(b, "message", get_err(err));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
-		free_sock(sock);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 	return 0;
@@ -38,7 +37,7 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 		blobmsg_add_string(b, "message", get_err(4));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
@@ -53,7 +52,7 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 				blobmsg_add_string(b, "message", get_errmsg());
 				ubus_send_reply(ctx, req, b->head);
 				blob_buf_free(b);
-				free_sock(sock);
+				free_ct_objs(sock, ct_cmd);
 				return UBUS_STATUS_INVALID_ARGUMENT;
 			}
 			*protonum = ent->protonum;
@@ -68,23 +67,26 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 		blobmsg_add_string(b, "message", get_err(5));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 	for (int i = SRC; i <= RDST; i++) {
 		if (!tb[i])
 			continue;
-		int status = handle_addr(tb, b, ctx, req, sock, ct_cmd->tmpl.ct, ct_cmd->tmpl.mask, ad,
+		int status = handle_addr(tb, b, ctx, req, ct_cmd->tmpl.ct, ct_cmd->tmpl.mask, ad,
 					 family, options, i, i);
-		if (status != 0)
+		if (status != 0) {
+			free_ct_objs(sock, ct_cmd);
 			return UBUS_STATUS_INVALID_ARGUMENT;
+		}
 	}
 	for (int i = MASK_SRC; i <= MASK_DEST; i++) {
 		if (!tb[i])
 			continue;
-		int status = handle_addr(tb, b, ctx, req, sock, ct_cmd->tmpl.mask, NULL, ad, family, options,
+		int status = handle_addr(tb, b, ctx, req, ct_cmd->tmpl.mask, NULL, ad, family, options,
 					 i, i);
 		if (status != 0) {
+			free_ct_objs(sock, ct_cmd);
 			return UBUS_STATUS_INVALID_ARGUMENT;
 		}
 	}
@@ -107,12 +109,11 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 			if (zone > UINT16_MAX) {
 				blobmsg_add_u32(b, "errcode", 14);
 				char *err = calloc(256, sizeof(char));
-				snprintf(err, 256, "%s Zone outside of accepted range: 0-65535",
-					 get_err(14));
+				snprintf(err, 256, "%s Zone outside of accepted range: 0-65535", get_err(14));
 				blobmsg_add_string(b, "message", err);
 				ubus_send_reply(ctx, req, b->head);
 				blob_buf_free(b);
-				free_sock(sock);
+				free_ct_objs(sock, ct_cmd);
 				free(err);
 				return UBUS_STATUS_INVALID_ARGUMENT;
 			}
@@ -130,7 +131,7 @@ int decode_tb(struct blob_attr *tb[], unsigned int *options, int *family, int *p
 			blobmsg_add_string(b, "message", get_errmsg());
 			ubus_send_reply(ctx, req, b->head);
 			blob_buf_free(b);
-			free_sock(sock);
+			free_ct_objs(sock, ct_cmd);
 			return UBUS_STATUS_INVALID_ARGUMENT;
 		}
 		nfct_set_attr_u32(ct_cmd->tmpl.ct, ATTR_STATUS, status);
@@ -150,17 +151,17 @@ int check_opts(int cmd, int opts)
 		if (!(opts & (1 << i))) {
 			if (commands_v_options[cmd][i] == 1) {
 				char *err = calloc(256, sizeof(char));
-				int idx = optidx2param[i];
-                                snprintf(err, 256, "Missing argument: %s", filter_policy[idx].name);
-                                set_errmsg(err);
+				int idx	  = optidx2param[i];
+				snprintf(err, 256, "Missing argument: %s", filter_policy[idx].name);
+				set_errmsg(err);
 				return -1;
 			}
 		} else {
 			if (commands_v_options[cmd][i] == 0) {
 				char *err = calloc(256, sizeof(char));
-				int idx = optidx2param[i];
-                                snprintf(err, 256, "Illegal argument: %s", filter_policy[idx].name);
-                                set_errmsg(err);
+				int idx	  = optidx2param[i];
+				snprintf(err, 256, "Illegal argument: %s", filter_policy[idx].name);
+				set_errmsg(err);
 				return -1;
 			}
 		}

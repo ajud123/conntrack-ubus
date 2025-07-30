@@ -43,7 +43,7 @@ static const int optidx2param[NUMBER_OF_OPT] = {
 };
 
 int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context *ctx,
-		struct ubus_request_data *req, struct nfct_mnl_socket *sock, struct nf_conntrack *ct,
+		struct ubus_request_data *req, struct nf_conntrack *ct,
 		struct nf_conntrack *mask, union ct_address *ad, int *family, unsigned int *options,
 		int tb_idx, char opt);
 

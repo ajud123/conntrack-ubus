@@ -30,7 +30,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_UNKNOWN_ERROR;
 	}
 	if (alloc_tmpl_objects(ct_cmd) == 0) {
@@ -38,7 +38,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		blobmsg_add_string(&b, "message", get_err(2));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_UNKNOWN_ERROR;
 	}
 
@@ -48,6 +48,9 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		char *tablestr = blobmsg_get_string(tb[TABLE]);
 		type	       = get_table_type(tablestr);
 	}
+        if(type == CT_TABLE_DYING || CT_TABLE_UNCONFIRMED){
+
+        }
 
 	unsigned int command = 0;
 	int cmd;
@@ -69,7 +72,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		blobmsg_add_string(&b, "message", get_err(3));
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
@@ -82,7 +85,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		blobmsg_add_string(&b, "message", get_errmsg());
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
-		free_sock(sock);
+		free_ct_objs(sock, ct_cmd);
                 return UBUS_STATUS_INVALID_ARGUMENT;
 	}
 
@@ -108,6 +111,6 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 	blob_buf_free(&b);
 
 	// close socket
-	free_sock(sock);
+        free_ct_objs(sock, ct_cmd);
 	return 0;
 }

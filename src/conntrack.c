@@ -79,6 +79,28 @@ void free_sock(struct nfct_mnl_socket *sock)
 	free(sock);
 }
 
+void free_ct_objs(struct nfct_mnl_socket *sock, struct ct_cmd *cmd)
+{
+	if (sock != NULL) {
+		free_sock(sock);
+	}
+	if (cmd != NULL) {
+		struct ct_tmpl *tmpl = &cmd->tmpl;
+		if (tmpl->ct)
+			nfct_destroy(tmpl->ct);
+		if (tmpl->exptuple)
+			nfct_destroy(tmpl->exptuple);
+		if (tmpl->mask)
+			nfct_destroy(tmpl->mask);
+		if (tmpl->exp)
+			nfexp_destroy(tmpl->exp);
+		if (tmpl->label)
+			nfct_bitmask_destroy(tmpl->label);
+		if (tmpl->label_modify)
+			nfct_bitmask_destroy(tmpl->label_modify);
+	}
+}
+
 int alloc_tmpl_objects(struct ct_cmd *cmd)
 {
 	cmd->tmpl.ct	   = nfct_new();
@@ -135,8 +157,8 @@ void apply_ct_cmd_settings(struct ct_cmd *ct_cmd, unsigned int command, unsigned
 	ct_cmd->socketbuffersize = socketbuffersize;
 }
 
-int verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[],
-			   int command, int arr_idx)
+int verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct blob_attr *tb[], int command,
+			 int arr_idx)
 {
 	return ent->verify(tb, command, arr_idx, cmd->tmpl.ct, cmd->tmpl.mask, cmd->tmpl.exptuple);
 }
