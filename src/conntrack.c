@@ -983,7 +983,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	}
 	case EXP_DELETE: {
 		nfexp_set_attr(cmd->tmpl.exp, ATTR_EXP_EXPECTED, cmd->tmpl.ct);
-
+                
 		struct nfct_handle *cth = nfct_open(EXPECT, 0);
 		if (!cth)
 			return 17;
@@ -1008,7 +1008,12 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	default:
 		return 18;
 	}
-	if (res < 0)
-		return 19;
+	if (res < 0) {
+                char *msg = calloc(256, sizeof(char));
+                snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
+                set_errmsg(msg);
+                free(msg);
+		return -1;
+        }
 	return 0;
 }
