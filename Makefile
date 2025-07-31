@@ -9,7 +9,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/conntrack-ubus
 	CATEGORY:=Utilities
 	TITLE:=A simple program that reports memory usage to Tuya IoT Cloud
-	DEPENDS:=+libubus +libubox +libblobmsg-json +libuci +libmnl +libnetfilter-conntrack
+	DEPENDS:=+libubus +libubox +libblobmsg-json +libuci +libmnl +libnetfilter-conntrack +libxml2
 endef
 
 define Package/conntrack-ubus/description

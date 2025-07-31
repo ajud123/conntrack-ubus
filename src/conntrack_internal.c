@@ -165,7 +165,7 @@ void nfct_build_netmask(uint32_t *dst, int b, int n)
 
 static int nfct_mnl_talk(struct nfct_mnl_socket *sock,
 			 const struct nlmsghdr *nlh, mnl_cb_t cb,
-			 const struct ct_cmd *cmd)
+			 void *data)
 {
 	char buf[MNL_SOCKET_BUFFER_SIZE];
 	int ret;
@@ -178,11 +178,11 @@ static int nfct_mnl_talk(struct nfct_mnl_socket *sock,
 	if (ret < 0)
 		return ret;
 
-	return mnl_cb_run(buf, ret, nlh->nlmsg_seq, sock->portid, cb, (void *)cmd);
+	return mnl_cb_run(buf, ret, nlh->nlmsg_seq, sock->portid, cb, data);
 }
 
 int nfct_mnl_request(struct nfct_mnl_socket *sock, uint16_t subsys, int family, uint16_t type, uint16_t flags,
-		     mnl_cb_t cb, const struct nf_conntrack *ct, const struct ct_cmd *cmd)
+		     mnl_cb_t cb, const struct nf_conntrack *ct, void *data)
 {
 	char buf[MNL_SOCKET_BUFFER_SIZE];
 	struct nlmsghdr *nlh;
@@ -195,6 +195,5 @@ int nfct_mnl_request(struct nfct_mnl_socket *sock, uint16_t subsys, int family, 
 		if (err < 0)
 			return err;
 	}
-
-	return nfct_mnl_talk(sock, nlh, cb, cmd);
+	return nfct_mnl_talk(sock, nlh, cb, data);
 }

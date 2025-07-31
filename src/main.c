@@ -10,6 +10,7 @@
 #include <errno.h>
 
 #include "conntrack.h"
+#include <libxml2/libxml/parser.h>
 
 static int state = 1;
 
@@ -18,6 +19,7 @@ void handle_exit(int signum)
         state = 0xFF;
         syslog(LOG_INFO, "Received signal %d, setting state to %d", signum, state);
         stop_ubus();
+        xmlCleanupParser();
 }
 
 int main(int argc, char **argv)
@@ -28,6 +30,7 @@ int main(int argc, char **argv)
         // signal(SIGTERM, handle_exit);
         // signal(SIGQUIT, handle_exit);
         // signal(SIGABRT, handle_exit);
+        xmlInitParser();
 
         openlog(NULL, LOG_PID | LOG_NDELAY, LOG_DAEMON);
         // struct nfct_mnl_socket *sock = &_sock;
@@ -52,6 +55,7 @@ int main(int argc, char **argv)
         // nfct_mnl_socket_close(sock);
 	// nfct_mnl_socket_check_close(modifier_sock);
 
+        xmlCleanupParser();
 	closelog();
         return state;
 }

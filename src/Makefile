@@ -1,11 +1,13 @@
 BIN:=conntrack-ubus
 LDLIBS:= \
+	-ljson-c \
 	-lblobmsg_json \
 	-lubox \
 	-lubus \
 	-luci \
 	-lnetfilter_conntrack \
-	-lmnl
+	-lmnl \
+	-lxml2
 
 LDFLAGS:= -L./ubus_commands/
 CPPFLAGS:= -I$(CURDIR) -I$(CURDIR)/ubus_commands  -Wall -Wextra -Werror

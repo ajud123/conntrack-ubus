@@ -21,6 +21,7 @@
 #include "protocols/sctp.h"
 
 #include "errors.h"
+#include "conntrack_json_converter.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -313,210 +314,6 @@ int parse_address(const int opt, const char *address, struct nf_conntrack *ct, s
 	return 1;
 }
 
-static int get_field_len(char *line)
-{
-	char *pos = line;
-	int len	  = 0;
-	while (*pos != ' ' && *pos != '\0' && *pos != '\t') {
-		len++;
-		pos++;
-	}
-	return len;
-}
-
-static void iterate_add_str_field(struct blob_buf *b, char *fieldName, char *buf, char **saveptr)
-{
-	char *next  = strtok_r(buf, " ", saveptr);
-	int len	    = get_field_len(next);
-	char *field = malloc(len * sizeof(char));
-	strncpy(field, next, len);
-	blobmsg_add_string(b, fieldName, field);
-	free(field);
-}
-
-static void iterate_add_int32_field(struct blob_buf *b, char *fieldName, char *buf, char **saveptr)
-{
-	char *next  = strtok_r(buf, " ", saveptr);
-	int len	    = get_field_len(next);
-	char *field = malloc(len * sizeof(char));
-	strncpy(field, next, len);
-	int val = atoi(field);
-	blobmsg_add_u32(b, fieldName, val);
-	free(field);
-}
-
-static int get_field_values(char *buf, char **saveptr, char **field, char **value)
-{
-	char *fieldStart = strtok_r(buf, " ", saveptr);
-	if (fieldStart == NULL)
-		return 0;
-
-	char *fieldEnd	     = fieldStart;
-	char *fieldSeparator = fieldStart;
-	while (*fieldEnd != ' ' && *fieldEnd != '\0') {
-		fieldEnd++;
-		if (*fieldEnd == '=')
-			fieldSeparator = fieldEnd;
-	}
-	if (fieldSeparator != fieldStart) {
-		int fLen = fieldSeparator - fieldStart;
-		int vLen = fieldEnd - (fieldSeparator + 1);
-		*field	 = malloc((fLen) * sizeof(char));
-		*value	 = malloc((vLen) * sizeof(char));
-
-		strncpy(*field, fieldStart, fLen);
-		strncpy(*value, fieldSeparator + 1, vLen);
-		return 1;
-	} else {
-		*value = malloc((fieldEnd - fieldStart) * sizeof(char));
-		*field = malloc((strlen("status") + 1) * sizeof(char));
-		strcpy(*field, "status");
-		strncpy(*value, fieldStart, (fieldEnd - fieldStart));
-		return 2;
-	}
-}
-
-// static int iterate_add_named_field(struct blob_buf *b, char *prefix, char *buf, char **saveptr)
-// {
-// 	char *fieldStart = strtok_r(buf, " ", saveptr);
-// 	if (fieldStart == NULL)
-// 		return 0;
-
-// 	char *fieldEnd	     = fieldStart;
-// 	char *fieldSeparator = fieldStart;
-// 	while (*fieldEnd != ' ' && *fieldEnd != '\0') {
-// 		fieldEnd++;
-// 		if (*fieldEnd == '=')
-// 			fieldSeparator = fieldEnd;
-// 	}
-
-// 	if (fieldSeparator != fieldStart) {
-// 		int fLen    = fieldSeparator - fieldStart;
-// 		int vLen    = fieldEnd - (fieldSeparator + 1);
-// 		char *field = malloc((fLen + strlen(prefix)) * sizeof(char));
-// 		char *value = malloc(vLen * sizeof(char));
-
-// 		strcpy(field, prefix);
-// 		strncat(field, fieldStart, fLen);
-// 		strncpy(value, fieldSeparator + 1, vLen);
-
-// 		char *endptr;
-// 		long val = strtol(value, &endptr, 0);
-// 		if (*endptr == '\0') {
-// 			blobmsg_add_u64(b, field, val);
-// 			free(field);
-// 			free(value);
-// 			return 1;
-// 		}
-
-// 		blobmsg_add_string(b, field, value);
-// 		free(field);
-// 		free(value);
-// 		return 1;
-// 	} else {
-// 		char *value = malloc((fieldEnd - fieldStart) * sizeof(char));
-// 		strncpy(value, fieldStart, (fieldEnd - fieldStart));
-// 		blobmsg_add_string(b, "status", value);
-// 		free(value);
-// 		return 1;
-// 	}
-
-// 	return 1;
-// }
-
-// This function expects that the format doesn't change, as there aren't any "field names" present
-// for the initial family and protocol values.
-static void parse_line(struct blob_buf *b, char *buf)
-{
-	void *cookie  = blobmsg_open_table(b, NULL);
-	char *saveptr = NULL;
-	char *next;
-	// puts(buf);
-
-	/* 
-         * HEADER
-         */
-
-	// family
-	iterate_add_str_field(b, "family", buf, &saveptr);
-
-	// family but number, doesn't matter
-	strtok_r(NULL, " ", &saveptr);
-
-	// protocol
-	iterate_add_str_field(b, "protocol", NULL, &saveptr);
-
-	// protocol number, useful for knowing if it's TCP
-	next = strtok_r(NULL, " ", &saveptr);
-
-	// time to live
-	iterate_add_int32_field(b, "timeout", NULL, &saveptr);
-
-	if (*next == '6') {
-		// TCP state
-		iterate_add_str_field(b, "state", NULL, &saveptr);
-	}
-
-	/* 
-         * BODY
-         */
-	// while (iterate_add_named_field(b, "\0", NULL, &saveptr)) {
-	// }
-	char *field = NULL, *value = NULL;
-	int counts[] = { 0, 0, 0, 0, 0, 0 };
-	while (get_field_values(NULL, &saveptr, &field, &value)) {
-		int repeating = 0;
-		if (strncmp("src", field, strlen(field)) == 0) {
-			counts[0]++;
-			if (counts[0] > 1)
-				repeating = 1;
-		} else if (strncmp("dst", field, strlen(field)) == 0) {
-			counts[1]++;
-			if (counts[1] > 1)
-				repeating = 1;
-		} else if (strncmp("sport", field, strlen(field)) == 0) {
-			counts[2]++;
-			if (counts[2] > 1)
-				repeating = 1;
-		} else if (strncmp("dport", field, strlen(field)) == 0) {
-			counts[3]++;
-			if (counts[3] > 1)
-				repeating = 1;
-		} else if (strncmp("packets", field, strlen(field)) == 0) {
-			counts[4]++;
-			if (counts[4] > 1)
-				repeating = 1;
-		} else if (strncmp("bytes", field, strlen(field)) == 0) {
-			counts[5]++;
-			if (counts[5] > 1)
-				repeating = 1;
-		}
-
-		if (repeating) {
-			char *old_field = field;
-			field		= malloc((strlen("reply_") + strlen(old_field) + 1) * sizeof(char));
-			strcpy(field, "reply_");
-			strcat(field, old_field);
-			free(old_field);
-		}
-
-		char *endptr;
-		long val = strtol(value, &endptr, 0);
-		if (*endptr == '\0') {
-			blobmsg_add_u64(b, field, val);
-		} else {
-			if (field != NULL)
-				blobmsg_add_string(b, field, value);
-			else
-				blobmsg_add_string(b, "status", value);
-		}
-		free(field);
-		free(value);
-	}
-
-	blobmsg_close_table(b, cookie);
-}
-
 static int filter_nat(const struct ct_cmd *cmd, const struct nf_conntrack *ct)
 {
 	int check_srcnat	 = cmd->options & CT_OPT_SRC_NAT ? 1 : 0;
@@ -706,13 +503,32 @@ static int nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct, const struct
 	return 0;
 }
 
+static int append_text(char **dst, char *text, int *allocated, int *used)
+{
+	int buflen = strlen(text);
+	if (*used + buflen > *allocated) {
+		*dst = realloc(*dst, *used + buflen);
+		if (*dst == NULL) {
+			return 0;
+		}
+		*allocated = *used + buflen;
+	}
+	*used = *used + buflen;
+	strcat(*dst, text);
+	return 1;
+}
+
 static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 {
-	void **casted		 = (void **)data;
-	unsigned int op_type	 = NFCT_O_DEFAULT;
-	unsigned int op_flags	 = 0;
-	struct ct_cmd *cmd	 = casted[0];
-	struct blob_buf *blobbuf = casted[1];
+	void **casted	      = (void **)data;
+	unsigned int op_type  = NFCT_O_DEFAULT;
+	unsigned int op_flags = 0;
+	struct ct_cmd *cmd    = casted[0];
+
+	char **xmlbuf	  = casted[1];
+	int *allocatedxml = casted[2];
+	int *used	  = casted[3];
+
 	struct nf_conntrack *ct;
 	char buf[4096];
 
@@ -726,13 +542,17 @@ static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
 		nfct_destroy(ct);
 		return MNL_CB_OK;
 	}
+	op_type = NFCT_O_XML;
 
 	op_flags = NFCT_OF_SHOW_LAYER3;
-	// op_flags |= NFCT_OF_TIMESTAMP;
 	op_flags |= NFCT_OF_ID;
 
 	nfct_snprintf_labels(buf, sizeof(buf), ct, NFCT_T_UNKNOWN, op_type, op_flags, NULL);
-	parse_line(blobbuf, buf);
+	if (!append_text(xmlbuf, buf, allocatedxml, used)) {
+		// OOM
+		nfct_destroy(ct);
+		return MNL_CB_ERROR;
+	}
 
 	nfct_destroy(ct);
 
@@ -763,8 +583,10 @@ static int dump_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, v
 	// 	} else
 	// 		op_flags |= NFCT_OF_TIME;
 	// }
+	op_type = NFCT_O_XML;
 
 	nfexp_snprintf(buf, sizeof(buf), exp, NFCT_T_UNKNOWN, op_type, op_flags);
+	printf("%s\n", buf);
 
 	return NFCT_CB_CONTINUE;
 }
@@ -884,6 +706,54 @@ int bit2cmd(int command)
 	return i;
 }
 
+static int nfct_stats_global_attr_cb(const struct nlattr *attr, void *data)
+{
+	void **arr		 = data;
+	struct blob_buf *buf	 = arr[0];
+	const struct nlattr **tb = arr[1];
+	int type		 = mnl_attr_get_type(attr);
+
+	if (mnl_attr_type_valid(attr, CTA_STATS_GLOBAL_MAX) < 0)
+		return MNL_CB_OK;
+
+	if (mnl_attr_validate(attr, MNL_TYPE_U32) < 0) {
+		blobmsg_add_u32(buf, "errcode", 19);
+		char *msg = calloc(256, sizeof(char));
+		snprintf(msg, 256, "%s mnl_attr_validate: %s", get_err(19), strerror(errno));
+		blobmsg_add_string(buf, "message", msg);
+		free(msg);
+		return MNL_CB_ERROR;
+	}
+
+	tb[type] = attr;
+	return MNL_CB_OK;
+}
+
+static int nfct_global_stats_cb(const struct nlmsghdr *nlh, void *data)
+{
+	struct nlattr *tb[CTA_STATS_GLOBAL_MAX + 1] = {};
+	void *arr[]				    = { data, tb };
+	struct nfgenmsg *nfg			    = mnl_nlmsg_get_payload(nlh);
+
+	mnl_attr_parse(nlh, sizeof(*nfg), nfct_stats_global_attr_cb, arr);
+
+	if (tb[CTA_STATS_GLOBAL_ENTRIES]) {
+		// printf("%d\n",
+		// 	ntohl(mnl_attr_get_u32(tb[CTA_STATS_GLOBAL_ENTRIES])));
+		blobmsg_add_u32(data, "count", ntohl(mnl_attr_get_u32(tb[CTA_STATS_GLOBAL_ENTRIES])));
+	}
+	return MNL_CB_OK;
+}
+
+static int count_exp_cb(enum nf_conntrack_msg_type type, struct nf_expect *exp, void *data)
+{
+	(void)type;
+	(void)exp;
+	int *counter = data;
+	(*counter)++;
+	return NFCT_CB_CONTINUE;
+}
+
 // Returns 0 on success
 // Returns a negative number if the error code is stored in errmsg
 // Otherwise, returns an error code
@@ -895,7 +765,16 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	// callback_data.data = buf;
 	switch (cmd->command) {
 	case CT_LIST: {
-		void *callback_data[] = { cmd, buf };
+		int allocated	      = 4096;
+		int realsize	      = 1;
+		char *xmlbuf	      = calloc(4096, sizeof(char));
+		void *callback_data[] = { cmd, &xmlbuf, &allocated, &realsize };
+		if (!append_text(&xmlbuf,
+				 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+				 "<conntrack>\n",
+				 &allocated, &realsize)) {
+			return 2;
+		}
 		if (cmd->type == CT_TABLE_DYING) {
 			res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET_DYING,
 					    ct_list_dump_cb, cmd, NULL, callback_data);
@@ -940,6 +819,15 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		}
 
 		nfct_filter_dump_destroy(filter_dump);
+		if (!append_text(&xmlbuf, "</conntrack>\n", &allocated, &realsize)) {
+			return 2;
+		}
+
+		json_object *jobj = parse_ct_xml_dump(xmlbuf);
+		blobmsg_add_json_element(buf, "entries", jobj);
+		json_object_put(jobj);
+		free(xmlbuf);
+
 		break;
 	}
 
@@ -949,9 +837,31 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		if (!cth)
 			return 17;
 
+		int allocated	      = 4096;
+		int realsize	      = 1;
+		char *xmlbuf	      = calloc(4096, sizeof(char));
+		void *callback_data[] = { cmd, &xmlbuf, &allocated, &realsize };
+
+		if (!append_text(&xmlbuf,
+				 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+				 "<expect>\n",
+				 &allocated, &realsize)) {
+			return 2;
+		}
+
 		nfexp_callback_register(cth, NFCT_T_ALL, dump_exp_cb, buf);
-		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
+		res = nfexp_query(cth, NFCT_Q_DUMP, callback_data);
 		nfct_close(cth);
+
+                if (!append_text(&xmlbuf, "</expect>\n", &allocated, &realsize)) {
+			return 2;
+		}
+
+                json_object *jobj = parse_ct_xml_dump(xmlbuf);
+		blobmsg_add_json_element(buf, "entries", jobj);
+		json_object_put(jobj);
+		free(xmlbuf);
+
 		break;
 	}
 	case CT_DELETE: {
@@ -983,7 +893,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	}
 	case EXP_DELETE: {
 		nfexp_set_attr(cmd->tmpl.exp, ATTR_EXP_EXPECTED, cmd->tmpl.ct);
-                
+
 		struct nfct_handle *cth = nfct_open(EXPECT, 0);
 		if (!cth)
 			return 17;
@@ -1003,17 +913,56 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 			return 17;
 		res = nfexp_query(cth, NFCT_Q_FLUSH, &cmd->family);
 		nfct_close(cth);
-                break;
+		break;
+	}
+	case CT_COUNT: {
+		res = nfct_mnl_request(sock, NFNL_SUBSYS_CTNETLINK, AF_UNSPEC, IPCTNL_MSG_CT_GET_STATS, 0,
+				       nfct_global_stats_cb, NULL, buf);
+
+		/* don't look at /proc, we got the information via ctnetlink */
+		if (res >= 0)
+			break;
+		const char NF_CONNTRACK_COUNT_PROC[] = "/proc/sys/net/netfilter/nf_conntrack_count";
+		FILE *fd;
+		int count;
+		fd = fopen(NF_CONNTRACK_COUNT_PROC, "r");
+		if (fd == NULL) {
+			char *msg = calloc(256, sizeof(char));
+			snprintf(msg, 256, "Can't open %s", NF_CONNTRACK_COUNT_PROC);
+			set_errmsg(msg);
+			return -1;
+		}
+		if (fscanf(fd, "%d", &count) != 1) {
+			char *msg = calloc(256, sizeof(char));
+			snprintf(msg, 256, "Can't open %s", NF_CONNTRACK_COUNT_PROC);
+			set_errmsg(msg);
+			return -1;
+		}
+
+		fclose(fd);
+		printf("%d\n", count);
+		break;
+	}
+	case EXP_COUNT: {
+		struct nfct_handle *cth = nfct_open(EXPECT, 0);
+		if (!cth)
+			return 17;
+		int counter = 0;
+		nfexp_callback_register(cth, NFCT_T_ALL, count_exp_cb, &counter);
+		res = nfexp_query(cth, NFCT_Q_DUMP, &cmd->family);
+		nfct_close(cth);
+		blobmsg_add_u32(buf, "count", counter);
+		break;
 	}
 	default:
 		return 18;
 	}
 	if (res < 0) {
-                char *msg = calloc(256, sizeof(char));
-                snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
-                set_errmsg(msg);
-                free(msg);
+		char *msg = calloc(256, sizeof(char));
+		snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
+		set_errmsg(msg);
+		free(msg);
 		return -1;
-        }
+	}
 	return 0;
 }

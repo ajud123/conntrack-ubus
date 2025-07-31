@@ -19,5 +19,5 @@ void nfct_set_addr_opt(const int opt, struct nf_conntrack *ct, union ct_address 
 void nfct_build_netmask(uint32_t *dst, int b, int n);
 
 int nfct_mnl_request(struct nfct_mnl_socket *sock, uint16_t subsys, int family, uint16_t type, uint16_t flags,
-		     mnl_cb_t cb, const struct nf_conntrack *ct, const struct ct_cmd *cmd);
+		     mnl_cb_t cb, const struct nf_conntrack *ct, void *data);
 #endif
