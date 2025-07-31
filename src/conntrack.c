@@ -857,7 +857,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 			return 2;
 		}
 
-                json_object *jobj = parse_ct_xml_dump(xmlbuf);
+                json_object *jobj = parse_ct_xml_dump_exp(xmlbuf);
 		blobmsg_add_json_element(buf, "entries", jobj);
 		json_object_put(jobj);
 		free(xmlbuf);
