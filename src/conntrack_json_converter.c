@@ -12,9 +12,8 @@ static void iterate_attributes(xmlNode *node, json_object *attr_jobj)
 			json_object *attrVal = json_object_new_string((const char *)value);
 			xmlFree(value);
 
-			char *attrName = calloc(strlen((const char *)attr->name) + 2, sizeof(char));
-			attrName[0]    = '@';
-			strcpy(attrName + 1, (const char *)attr->name);
+			char *attrName = calloc(strlen((const char *)attr->name) + 1, sizeof(char));
+			strcpy(attrName, (const char *)attr->name);
 			json_object_object_add(attr_jobj, (const char *)attrName, attrVal);
 			free(attrName);
 		}
