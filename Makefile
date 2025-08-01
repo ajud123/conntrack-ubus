@@ -17,8 +17,9 @@ define Package/conntrack-ubus/description
 endef
 
 define Package/conntrack-ubus/install
-	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_DIR) $(1)/usr/bin $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/conntrack-ubus $(1)/usr/bin
+	$(INSTALL_BIN) ./files/conntrack-ubus.init $(1)/etc/init.d/conntrack-ubus
 endef
 
 $(eval $(call BuildPackage,conntrack-ubus))

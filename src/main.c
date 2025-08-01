@@ -26,15 +26,13 @@ int main(int argc, char **argv)
 {
         (void) argc;
         (void) argv;
-        // signal(SIGINT, handle_exit);
-        // signal(SIGTERM, handle_exit);
-        // signal(SIGQUIT, handle_exit);
-        // signal(SIGABRT, handle_exit);
+        signal(SIGINT, handle_exit);
+        signal(SIGTERM, handle_exit);
+        signal(SIGQUIT, handle_exit);
+        signal(SIGABRT, handle_exit);
         xmlInitParser();
 
         openlog(NULL, LOG_PID | LOG_NDELAY, LOG_DAEMON);
-        // struct nfct_mnl_socket *sock = &_sock;
-        // struct nfct_mnl_socket *modifier_sock = &_modifier_sock;
         
         struct ubus_context *ctx;
 
@@ -42,18 +40,12 @@ int main(int argc, char **argv)
                 syslog(LOG_ERR, "Failed to connect to ubus");
         }
 
-	// if (nfct_mnl_socket_open(sock, 0) < 0)
-	// 	exit_error(1, "Can't open handler");
-
         initialise_ubus(&ctx);
 
         run_ubus();
 
         syslog(LOG_INFO, "Stopping conntrack ubus interface...");
         ubus_free(ctx);
-
-        // nfct_mnl_socket_close(sock);
-	// nfct_mnl_socket_check_close(modifier_sock);
 
         xmlCleanupParser();
 	closelog();

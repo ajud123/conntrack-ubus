@@ -9,58 +9,19 @@
 #include <stdio.h>
 
 
-/*
- * Turns the process into a daemon
- * Returns -1 on failure
- * Returns 1 if the process should exit
- * Returns 0 if the process became a daemon
- */
-int become_daemon()
+int append_text(char **dst, char *text, int *allocated, int *used)
 {
-	switch (fork()) {
-	case -1:
-		return -1;
-	case 0:
-		break;
-	default:
-		return 1;
-	}
-
-	if (setsid() == -1)
-		return -1;
-
-	switch (fork()) {
-	case -1:
-		return -1;
-	case 0:
-		break;
-	default:
-		return 1;
-	}
-
-	umask(0);
-	return 0;
-}
-
-/*
- * Replaces all occurences of " with \" within a string.
- * @param input must be null-terminated
- */
-char *escape_quotes(char *input)
-{
-	int maxlen   = strlen(input);
-	char *output = malloc(2 * maxlen * sizeof(char) + 1);
-	int inpos    = 0;
-	int outpos   = 0;
-	while (input[inpos] != '\0') {
-		if (input[inpos] == '"') {
-			output[outpos] = '\\';
-			outpos++;
+	int buflen = strlen(text);
+	if (*used + buflen > *allocated) {
+		char *new = realloc(*dst, *used + buflen);
+		if (new == NULL) {
+                        free(*dst);
+			return 0;
 		}
-                output[outpos] = input[inpos];
-                outpos++;
-		inpos++;
+                *dst = new;
+		*allocated = *used + buflen;
 	}
-        output[outpos] = '\0';
-	return output;
+	*used = *used + buflen;
+	strcat(*dst, text);
+	return 1;
 }

@@ -11,9 +11,8 @@ int handle_addr(struct blob_attr *tb[], struct blob_buf *b, struct ubus_context 
 	char *str  = blobmsg_get_string(tb[tb_idx]);
 	int status = parse_address(opt, str, ct, mask, ad, family, options);
 	if (status != 1) {
-		int err = (status * -1) + 7;
-		blobmsg_add_u32(b, "errcode", err);
-		blobmsg_add_string(b, "message", get_err(err));
+		blobmsg_add_u32(b, "errcode", status);
+		blobmsg_add_string(b, "message", get_err(status));
 		ubus_send_reply(ctx, req, b->head);
 		blob_buf_free(b);
 		return UBUS_STATUS_INVALID_ARGUMENT;

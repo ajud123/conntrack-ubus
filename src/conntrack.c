@@ -22,6 +22,7 @@
 
 #include "errors.h"
 #include "conntrack_json_converter.h"
+#include "utils.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -104,6 +105,8 @@ void free_ct_objs(struct nfct_mnl_socket *sock, struct ct_cmd *cmd)
 
 int alloc_tmpl_objects(struct ct_cmd *cmd)
 {
+        if(cmd == NULL)
+                return 0;
 	cmd->tmpl.ct	   = nfct_new();
 	cmd->tmpl.exptuple = nfct_new();
 	cmd->tmpl.mask	   = nfct_new();
@@ -135,9 +138,9 @@ int get_table_type(char *table)
 
 int get_family(char *family)
 {
-	if (strncmp(family, "ipv4", strlen("ipv4")) == 0)
+	if (strncasecmp(family, "ipv4", strlen("ipv4")) == 0)
 		return AF_INET;
-	else if (strncmp(family, "ipv6", strlen("ipv6")) == 0)
+	else if (strncasecmp(family, "ipv6", strlen("ipv6")) == 0)
 		return AF_INET6;
 	return -1;
 }
@@ -164,7 +167,6 @@ int verify_protocol_args(struct ct_cmd *cmd, const struct proto_ent *ent, struct
 	return ent->verify(tb, command, arr_idx, cmd->tmpl.ct, cmd->tmpl.mask, cmd->tmpl.exptuple);
 }
 
-// Returns the corresponding protocol entry if found, otherwise NULL
 const struct proto_ent *set_protocol(struct ct_cmd *cmd, char *proto)
 {
 	for (int i = 0; protocols[i].name != 0; i++) {
@@ -280,16 +282,16 @@ int parse_address(const int opt, const char *address, struct nf_conntrack *ct, s
 	int mask, maskopt;
 	const int l3protonum = parse_addr(address, ad, &mask);
 	if (l3protonum == AF_UNSPEC) {
-		return -1;
+		return 8;
 	}
 	if (!set_family(family, l3protonum))
-		return -2;
+		return 9;
 
 	maskopt = opt2maskopt[opt];
 	if (mask != -1 && !maskopt)
-		return -3; //CIDR notation unavailable
+		return 10;
 	else if (mask == -2)
-		return -4; //Invalid netmask
+		return 11;
 
 	nfct_set_addr_opt(opt, ct, ad, l3protonum, options);
 
@@ -501,21 +503,6 @@ static int nfct_filter(struct ct_cmd *cmd, struct nf_conntrack *ct, const struct
 		return 1;
 
 	return 0;
-}
-
-static int append_text(char **dst, char *text, int *allocated, int *used)
-{
-	int buflen = strlen(text);
-	if (*used + buflen > *allocated) {
-		*dst = realloc(*dst, *used + buflen);
-		if (*dst == NULL) {
-			return 0;
-		}
-		*allocated = *used + buflen;
-	}
-	*used = *used + buflen;
-	strcat(*dst, text);
-	return 1;
 }
 
 static int ct_list_dump_cb(const struct nlmsghdr *nlh, void *data)
@@ -823,10 +810,13 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 			return 2;
 		}
 
-		json_object *jobj = parse_ct_xml_dump(xmlbuf);
-		blobmsg_add_json_element(buf, "entries", jobj);
-		json_object_put(jobj);
-		free(xmlbuf);
+                if(res >= 0) {
+                        json_object *jobj = parse_ct_xml_dump(xmlbuf);
+                        blobmsg_add_json_element(buf, "entries", jobj);
+                        json_object_put(jobj);
+                        free(xmlbuf);
+                }
+
 
 		break;
 	}
@@ -853,11 +843,11 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		res = nfexp_query(cth, NFCT_Q_DUMP, callback_data);
 		nfct_close(cth);
 
-                if (!append_text(&xmlbuf, "</expect>\n", &allocated, &realsize)) {
+		if (!append_text(&xmlbuf, "</expect>\n", &allocated, &realsize)) {
 			return 2;
 		}
 
-                json_object *jobj = parse_ct_xml_dump_exp(xmlbuf);
+		json_object *jobj = parse_ct_xml_dump_exp(xmlbuf);
 		blobmsg_add_json_element(buf, "entries", jobj);
 		json_object_put(jobj);
 		free(xmlbuf);
@@ -866,7 +856,18 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	}
 	case CT_DELETE: {
 		struct nfct_mnl_socket *modifier_sock = init_sock(0);
-		void *callback_data[]		      = { cmd, buf, modifier_sock };
+
+		int allocated	      = 4096;
+		int realsize	      = 1;
+		char *xmlbuf	      = calloc(4096, sizeof(char));
+		void *callback_data[] = { cmd, &xmlbuf, &allocated, &realsize };
+		if (!append_text(&xmlbuf,
+				 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+				 "<conntrack>\n",
+				 &allocated, &realsize)) {
+			return 2;
+		}
+
 		if (modifier_sock == NULL) {
 			return 1;
 		}
@@ -889,6 +890,18 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, mnl_nfct_delete_cb, cmd,
 				    filter_dump, callback_data);
 		nfct_filter_dump_destroy(filter_dump);
+
+                
+		nfct_filter_dump_destroy(filter_dump);
+		if (!append_text(&xmlbuf, "</conntrack>\n", &allocated, &realsize)) {
+			return 2;
+		}
+
+		json_object *jobj = parse_ct_xml_dump(xmlbuf);
+		blobmsg_add_json_element(buf, "entries", jobj);
+		json_object_put(jobj);
+		free(xmlbuf);
+
 		break;
 	}
 	case EXP_DELETE: {

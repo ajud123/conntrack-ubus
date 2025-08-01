@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char *errors[] = {
+static const char *errors[] = {
 	[0]  = "Success.",
 	[1]  = "Could not init nfct socket.",
 	[2]  = "Out of memory.",
@@ -40,7 +40,7 @@ void free_error()
         }
 }
 
-char *get_err(int rc)
+const char *get_err(int rc)
 {
         if(rc >= max_error){
                 return "Invalid return code.";

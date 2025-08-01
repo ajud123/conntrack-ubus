@@ -4,13 +4,16 @@
 #include "conntrack_common.h"
 #include <libmnl/libmnl.h>
 
-// this is the file where the functions
-// which were named by mashing the keyboard
-// are stored
-
+/*
+ * Dumps data using the mnl library sockets. On successful data retrieved, calls the method
+ * provided in the `cb` argument, otherwise does nothing.
+ */
 int nfct_mnl_dump(struct nfct_mnl_socket *sock, uint16_t subsys, uint16_t type, mnl_cb_t cb,
 		  struct ct_cmd *cmd, const struct nfct_filter_dump *filter_dump, void *data);
 
+/*
+ *
+ */
 int parse_addr(const char *cp, union ct_address *address, int *mask);
 
 void nfct_set_addr_opt(const int opt, struct nf_conntrack *ct, union ct_address *ad, const int l3protonum,
