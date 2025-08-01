@@ -106,8 +106,8 @@ void free_ct_objs(struct nfct_mnl_socket *sock, struct ct_cmd *cmd)
 
 int alloc_tmpl_objects(struct ct_cmd *cmd)
 {
-        if(cmd == NULL)
-                return 0;
+	if (cmd == NULL)
+		return 0;
 	cmd->tmpl.ct	   = nfct_new();
 	cmd->tmpl.exptuple = nfct_new();
 	cmd->tmpl.mask	   = nfct_new();
@@ -585,11 +585,13 @@ static int mnl_nfct_delete_cb(const struct nlmsghdr *nlh, void *data)
 	unsigned int op_type		      = NFCT_O_DEFAULT;
 	unsigned int op_flags		      = 0;
 	struct ct_cmd *cmd		      = casted[0];
-	struct blob_buf *blobbuf	      = casted[1];
-	struct nfct_mnl_socket *modifier_sock = casted[2];
-	struct ct_tmpl *cur_tmpl	      = &cmd->tmpl;
+	struct nfct_mnl_socket *modifier_sock = casted[4];
+
+	char **xmlbuf	  = casted[1];
+	int *allocatedxml = casted[2];
+	int *used	  = casted[3];
 	struct nf_conntrack *ct;
-	char buf[1024];
+	char buf[4096];
 	int res;
 
 	ct = nfct_new();
@@ -597,10 +599,11 @@ static int mnl_nfct_delete_cb(const struct nlmsghdr *nlh, void *data)
 		return MNL_CB_OK;
 	nfct_nlmsg_parse(nlh, ct);
 
-	if (nfct_filter(cmd, ct, cur_tmpl)) {
+	if (nfct_filter(cmd, ct, &cmd->tmpl)) {
 		nfct_destroy(ct);
 		return MNL_CB_OK;
 	}
+	op_type = NFCT_O_XML;
 
 	res = nfct_mnl_request(modifier_sock, NFNL_SUBSYS_CTNETLINK, nfct_get_attr_u8(ct, ATTR_ORIG_L3PROTO),
 			       IPCTNL_MSG_CT_DELETE, NLM_F_ACK, NULL, ct, NULL);
@@ -613,16 +616,20 @@ static int mnl_nfct_delete_cb(const struct nlmsghdr *nlh, void *data)
 		char *msg = calloc(256, sizeof(char));
 		snprintf(msg, 256, "Operation failed: %i", errno);
 		set_errmsg(msg);
-		blobmsg_add_string(blobbuf, NULL, msg);
+		write_log(LOG_ERR, msg);
 		free(msg);
-		return MNL_CB_STOP;
+		return MNL_CB_ERROR;
 	}
 
 	op_flags = NFCT_OF_SHOW_LAYER3;
 	op_flags |= NFCT_OF_ID;
 
 	nfct_snprintf(buf, sizeof(buf), ct, NFCT_T_UNKNOWN, op_type, op_flags);
-	blobmsg_add_string(blobbuf, NULL, buf);
+	if (!append_text(xmlbuf, buf, allocatedxml, used)) {
+		// OOM
+		nfct_destroy(ct);
+		return MNL_CB_ERROR;
+	}
 
 	nfct_destroy(ct);
 	return MNL_CB_OK;
@@ -709,7 +716,7 @@ static int nfct_stats_global_attr_cb(const struct nlattr *attr, void *data)
 		char *msg = calloc(256, sizeof(char));
 		snprintf(msg, 256, "%s mnl_attr_validate: %s", get_err(19), strerror(errno));
 		blobmsg_add_string(buf, "message", msg);
-                write_log(LOG_ERR, "%s", msg);
+		write_log(LOG_ERR, "%s", msg);
 		free(msg);
 		return MNL_CB_ERROR;
 	}
@@ -812,13 +819,12 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 			return 2;
 		}
 
-                if(res >= 0) {
-                        json_object *jobj = parse_ct_xml_dump(xmlbuf);
-                        blobmsg_add_json_element(buf, "entries", jobj);
-                        json_object_put(jobj);
-                        free(xmlbuf);
-                }
-
+		if (res >= 0) {
+			json_object *jobj = parse_ct_xml_dump(xmlbuf);
+			blobmsg_add_json_element(buf, "entries", jobj);
+			json_object_put(jobj);
+			free(xmlbuf);
+		}
 
 		break;
 	}
@@ -849,20 +855,21 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 			return 2;
 		}
 
-		json_object *jobj = parse_ct_xml_dump_exp(xmlbuf);
-		blobmsg_add_json_element(buf, "entries", jobj);
-		json_object_put(jobj);
-		free(xmlbuf);
+		if (res >= 0) {
+			json_object *jobj = parse_ct_xml_dump(xmlbuf);
+			blobmsg_add_json_element(buf, "deleted_entries", jobj);
+			json_object_put(jobj);
+			free(xmlbuf);
+		}
 
 		break;
 	}
 	case CT_DELETE: {
 		struct nfct_mnl_socket *modifier_sock = init_sock(0);
 
-		int allocated	      = 4096;
-		int realsize	      = 1;
-		char *xmlbuf	      = calloc(4096, sizeof(char));
-		void *callback_data[] = { cmd, &xmlbuf, &allocated, &realsize };
+		int allocated = 4096;
+		int realsize  = 1;
+		char *xmlbuf  = calloc(4096, sizeof(char));
 		if (!append_text(&xmlbuf,
 				 "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
 				 "<conntrack>\n",
@@ -873,6 +880,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		if (modifier_sock == NULL) {
 			return 1;
 		}
+		void *callback_data[] = { cmd, &xmlbuf, &allocated, &realsize, modifier_sock };
 
 		int err = nfct_filter_init(cmd);
 		if (err) {
@@ -891,10 +899,9 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 		nfct_filter_dump_set_attr_u8(filter_dump, NFCT_FILTER_DUMP_L3NUM, cmd->family);
 		res = nfct_mnl_dump(sock, NFNL_SUBSYS_CTNETLINK, IPCTNL_MSG_CT_GET, mnl_nfct_delete_cb, cmd,
 				    filter_dump, callback_data);
+
 		nfct_filter_dump_destroy(filter_dump);
 
-                
-		nfct_filter_dump_destroy(filter_dump);
 		if (!append_text(&xmlbuf, "</conntrack>\n", &allocated, &realsize)) {
 			return 2;
 		}
@@ -975,7 +982,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	if (res < 0) {
 		char *msg = calloc(256, sizeof(char));
 		snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
-                write_log(LOG_ERR, "%s", msg);
+		write_log(LOG_ERR, "%s", msg);
 		set_errmsg(msg);
 		free(msg);
 		return -1;

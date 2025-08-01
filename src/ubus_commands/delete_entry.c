@@ -39,6 +39,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_UNKNOWN_ERROR;
 	}
+
 	if (alloc_tmpl_objects(ct_cmd) == 0) {
 		blobmsg_add_u32(&b, "errcode", 2);
                 const char *errmsg = get_err(2);
@@ -56,6 +57,7 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		char *tablestr = blobmsg_get_string(tb[TABLE]);
 		type	       = get_table_type(tablestr);
 	}
+
 	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED) {
 		blobmsg_add_u32(&b, "errcode", 23);
                 const char *errmsg = get_err(23);
@@ -77,9 +79,12 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 	int rc;
 
 	int retval = decode_tb(tb, &options, &family, &protonum, cmd, &b, ctx, req, sock, ct_cmd, &ad);
+
 	if (retval != 0)
 		return retval;
+
 	rc = check_opts(cmd, options);
+
 	if (rc < 0) {
 		blobmsg_add_u32(&b, "errcode", 14);
                 char *errmsg = get_errmsg();
@@ -90,13 +95,13 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
-
+        
 	apply_ct_cmd_settings(ct_cmd, command, cmd, options, family, type, protonum, 0, 0);
 
 	// execute the command
-	void *cookie = blobmsg_open_array(&b, "entries");
+	// void *cookie = blobmsg_open_array(&b, "deleted_entries");
 	rc	     = do_command(ct_cmd, sock, &b);
-	blobmsg_close_array(&b, cookie);
+	// blobmsg_close_array(&b, cookie);
 	if (rc != 0) {
 		blob_buf_free(&b);
 		blob_buf_init(&b, 0);
