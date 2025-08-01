@@ -23,6 +23,7 @@
 #include "errors.h"
 #include "conntrack_json_converter.h"
 #include "utils.h"
+#include "log.h"
 
 struct cb_data {
 	struct ct_cmd *cmd;
@@ -708,6 +709,7 @@ static int nfct_stats_global_attr_cb(const struct nlattr *attr, void *data)
 		char *msg = calloc(256, sizeof(char));
 		snprintf(msg, 256, "%s mnl_attr_validate: %s", get_err(19), strerror(errno));
 		blobmsg_add_string(buf, "message", msg);
+                write_log(LOG_ERR, "%s", msg);
 		free(msg);
 		return MNL_CB_ERROR;
 	}
@@ -973,6 +975,7 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	if (res < 0) {
 		char *msg = calloc(256, sizeof(char));
 		snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
+                write_log(LOG_ERR, "%s", msg);
 		set_errmsg(msg);
 		free(msg);
 		return -1;

@@ -3,6 +3,7 @@
 #include "ubus_cmd_common.h"
 #include "../conntrack_common.h"
 #include "../errors.h"
+#include "../log.h"
 
 int show_counter_command(struct ubus_context *ctx, struct ubus_object *obj, struct ubus_request_data *req,
 			 const char *method, struct blob_attr *msg)
@@ -19,7 +20,9 @@ int show_counter_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 	struct nfct_mnl_socket *sock = init_sock(0);
 	if (sock == NULL) {
 		blobmsg_add_u32(&b, "errcode", 1);
-		blobmsg_add_string(&b, "message", get_err(1));
+		const char *errmsg = get_err(1);
+		blobmsg_add_string(&b, "message", errmsg);
+		write_log(LOG_ERR, "%s", errmsg);
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		return UBUS_STATUS_UNKNOWN_ERROR;
@@ -33,7 +36,9 @@ int show_counter_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 	}
 	if (type == CT_TABLE_DYING || type == CT_TABLE_UNCONFIRMED) {
 		blobmsg_add_u32(&b, "errcode", 23);
-		blobmsg_add_string(&b, "message", get_err(23));
+		const char *errmsg = get_err(23);
+		blobmsg_add_string(&b, "message", errmsg);
+		write_log(LOG_ERR, "%s", errmsg);
 		ubus_send_reply(ctx, req, b.head);
 		blob_buf_free(&b);
 		free_ct_objs(sock, NULL);
@@ -41,26 +46,30 @@ int show_counter_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 	}
 
 	// execute the command
-        struct ct_cmd cmd;
-        cmd.command = cmd2type[(int)method[0]][type];
-	cmd.cmd = bit2cmd(cmd.command);
-	int rc	     = do_command(&cmd, sock, &b);
+	struct ct_cmd cmd;
+	cmd.command = cmd2type[(int)method[0]][type];
+	cmd.cmd	    = bit2cmd(cmd.command);
+	int rc	    = do_command(&cmd, sock, &b);
 
 	if (rc != 0) {
 		blob_buf_free(&b);
 		blob_buf_init(&b, 0);
 		if (rc > 0) {
 			blobmsg_add_u32(&b, "errcode", rc);
-			blobmsg_add_string(&b, "message", get_err(rc));
+			const char *errmsg = get_err(rc);
+			blobmsg_add_string(&b, "message", errmsg);
+			write_log(LOG_ERR, "%s", errmsg);
 		} else {
 			blobmsg_add_u32(&b, "errcode", 13);
-			blobmsg_add_string(&b, "message", get_errmsg());
+			char *errmsg = get_errmsg();
+			blobmsg_add_string(&b, "message", errmsg);
+			write_log(LOG_ERR, "%s", errmsg);
 		}
 	} else {
 		blobmsg_add_u32(&b, "errcode", 0);
 		blobmsg_add_string(&b, "message", get_err(0));
 	}
-        
+
 	ubus_send_reply(ctx, req, b.head);
 	blob_buf_free(&b);
 
