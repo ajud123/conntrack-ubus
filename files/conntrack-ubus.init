@@ -12,9 +12,6 @@ start_service() {
         procd_close_instance
 }
 
-service_triggers() {
-}
-
 reload_service() {
         stop
         start
