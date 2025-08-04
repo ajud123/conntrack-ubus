@@ -983,7 +983,8 @@ int do_command(struct ct_cmd *cmd, struct nfct_mnl_socket *sock, struct blob_buf
 	}
 	if (res < 0) {
 		char *msg = calloc(256, sizeof(char));
-		snprintf(msg, 256, "%s Return value: %i. Error code: %i", get_err(19), res, errno);
+		snprintf(msg, 256, "%s Return value: %i. Error code: %i. Error message: %s", get_err(19), res,
+			 errno, strerror(errno));
 		write_log(LOG_ERR, "%s", msg);
 		set_errmsg(msg);
 		free(msg);

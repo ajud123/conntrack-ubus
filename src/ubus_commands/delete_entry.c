@@ -68,7 +68,16 @@ int delete_entry_command(struct ubus_context *ctx, struct ubus_object *obj, stru
 		free_ct_objs(sock, ct_cmd);
 		return UBUS_STATUS_INVALID_ARGUMENT;
 	}
-
+        if (type < 0) {
+                blobmsg_add_u32(&b, "errcode", 3);
+		const char *errmsg = get_err(3);
+		blobmsg_add_string(&b, "message", errmsg);
+		write_log(LOG_ERR, "%s", errmsg);
+		ubus_send_reply(ctx, req, b.head);
+		blob_buf_free(&b);
+		free_ct_objs(sock, NULL);
+		return UBUS_STATUS_INVALID_ARGUMENT;
+        }
 	unsigned int command = 0;
 	command |= cmd2type[(int)method[0]][type];
 	int cmd = bit2cmd(command);
